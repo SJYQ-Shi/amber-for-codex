@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.token
+*.tmp
+*.lnk
+*.log
+*.toml
+original.json
+preferences.json
+appearance.json
+.env*
+.DS_Store
+Thumbs.db

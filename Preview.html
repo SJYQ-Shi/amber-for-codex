@@ -1,0 +1,1521 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>琥珀 5.5.2 · 全屏试播</title>
+<style>body{margin:0;background:#faf7f2}</style></head>
+<body><div data-app-shell-frame hidden></div><noscript>打开 JavaScript 后即可在本机试播。</noscript>
+<script>
+(()=>{
+/* Runs locally in the theme window. Visible navigation labels stay in this window. Never access draft text. */
+function installAmber(css,initial={}) {
+ const frame=document.querySelector('[data-app-shell-frame]');
+ if(!document.head||!frame)return false;
+ const id='amber-codex-glass-v1';
+ const sheet=document.getElementById(id)||document.createElement('style');
+ sheet.amberRelease?.();
+ sheet.id=id;
+ sheet.textContent=css;
+ document.head.append(sheet);
+ if(!sheet.sheet?.cssRules.length)return false;
+ const reduced=matchMedia('(prefers-reduced-motion:reduce), (forced-colors:active), (prefers-reduced-transparency:reduce)');
+ const composer='[data-composer-surface-variant="default"]';
+ const placement='[data-composer-placement],[data-thread-composer-backdrop],[data-thread-scroll-footer]';
+ const target='[data-sidebar-cycle-item],nav button:not([data-variant]),[role="menubar"] button,[data-app-shell-header-toolbar] button,'+composer;
+ let current=null,host=null,tick=0,x=0,y=0;
+ function clear(){
+  if(tick)cancelAnimationFrame(tick);
+  tick=0;
+  current?.style.removeProperty('--am-x');
+  if(host)for(const name of ['--am-px','--am-py','--am-near','--am-span','--am-reach'])host.style.removeProperty(name);
+  host=current=null;lastEdge='';
+  x=y=0;
+ }
+ function set(el,key,value){
+  if(el.style.getPropertyValue(key)!==value)el.style.setProperty(key,value);
+ }
+ const clamp=t=>Math.min(1,Math.max(t,0));
+ // Project onto the rounded rectangle in the editor's own (unzoomed) units.
+ // An interior dead band keeps the selected edge stable near bisectors.
+ let lastEdge='';
+ function nearest(X,Y,w,h) {
+  const shape=host?.dataset.amAstra;
+  const r=Math.min(shape==='ultra'?Math.max(13,Math.min(21,radius-9)):shape==='persistent'?Math.min(42,radius+13):radius,w/2,h/2);
+  const bound=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+  const cx=bound(X,r,w-r),cy=bound(Y,r,h-r);
+  const dx=X-cx,dy=Y-cy,dist=Math.hypot(dx,dy);
+  let px,py,nx,ny,gap;
+  if(dist>.001){
+   nx=dx/dist;ny=dy/dist;
+   px=cx+nx*r;py=cy+ny*r;
+   gap=dist-r;
+   lastEdge=Math.abs(nx)>Math.abs(ny)?(nx<0?'left':'right'):(ny<0?'top':'bottom');
+  }else{
+   const edges={top:Y,bottom:h-Y,left:X,right:w-X};
+   const near=Math.min(Y,h-Y,X,w-X);
+   if(!lastEdge||edges[lastEdge]>near+7)
+    lastEdge=Object.keys(edges).find(k=>edges[k]===near);
+   nx=lastEdge==='left'?-1:lastEdge==='right'?1:0;
+   ny=lastEdge==='top'?-1:lastEdge==='bottom'?1:0;
+   gap=-edges[lastEdge];
+   px=X-nx*gap;py=Y-ny*gap;
+  }
+  // A narrow footprint across the edge never reaches the opposite rail.
+  const rx=Math.min(w*.32,23+82*ny**4);
+  const ry=Math.min(h*.29,22+25*nx**4);
+  const opacity=gap>0?clamp(1-gap/36):1-.48*clamp(-gap/Math.min(80,h/2));
+  return {px,py,rx,ry,opacity};
+ }
+ function paint(){
+  tick=0;
+  if(!current?.isConnected || !sheet.isConnected)return clear();
+  if(host && getComputedStyle(host).getPropertyValue('--am-playing').trim()==='1')return clear();
+  const rect=current.getBoundingClientRect();
+  if(!rect.width||!rect.height)return clear();
+  const u=(x-rect.left)/rect.width,v=(y-rect.top)/rect.height;
+  if(!host){
+   set(current,'--am-x',Math.round(100*clamp(u))+'%');
+   return;
+  }
+  const w=current.offsetWidth,h=current.offsetHeight;
+  if(!w||!h)return clear();
+  const spot=nearest(u*w,v*h,w,h);
+  if(spot.opacity<=0)return clear();
+  set(host,'--am-px',(100*spot.px/w).toFixed(2)+'%');
+  set(host,'--am-py',(100*spot.py/h).toFixed(2)+'%');
+  set(host,'--am-span',spot.rx.toFixed(1)+'px');
+  set(host,'--am-reach',spot.ry.toFixed(1)+'px');
+  set(host,'--am-near',spot.opacity.toFixed(2));
+ }
+ function move(e){
+  if(e.pointerType!=='mouse'||e.buttons||reduced.matches||document.documentElement.dataset.reducedMotion==='true')return clear();
+  let el=e.target.closest?.(target);
+  if(!el)el=e.target.closest?.(placement)?.querySelector(composer);
+  if(!el||!el.closest('[data-sidebar-navigation-root],[role="menubar"],[data-app-shell-header-toolbar],'+composer))return clear();
+  if(el!==current){clear();current=el;host=el.matches(composer)?el.parentElement:null}
+  x=e.clientX;y=e.clientY;
+  if(!tick)tick=requestAnimationFrame(paint);
+ }
+ frame.addEventListener('pointermove',move,{passive:true});
+ frame.addEventListener('pointerleave',clear,{passive:true});
+ frame.addEventListener('pointercancel',clear,{passive:true});
+ window.addEventListener('blur',clear);
+ reduced.addEventListener('change',clear);
+ // Mark up only the two built-in quota readout layouts. Never replace a label,
+ // change an ARIA role, or retain any data after the surface is removed.
+ const usageSelector='[role="menu"]:is(.w-65,[class*="compactRows-"],[data-anchor-positioning="native"],[data-radix-menu-content])';
+ const amountSelector='span.tabular-nums.whitespace-nowrap';
+ function removeMeter(node){
+  node.removeAttribute('data-am-balance');
+  node.removeAttribute('data-am-low');
+  node.style.removeProperty('--am-share');
+ }
+ function clearMenu(menu){
+  menu.removeAttribute('data-am-usage');
+  menu.querySelectorAll('[data-am-value]').forEach(e=>e.removeAttribute('data-am-value'));
+  menu.querySelectorAll('[data-am-manage]').forEach(e=>e.removeAttribute('data-am-manage'));
+  menu.querySelectorAll('[data-am-balance]').forEach(removeMeter);
+ }
+ function refreshMenu(menu){
+  if(!menu.isConnected)return;
+  const native=menu.matches('[data-anchor-positioning="native"]');
+  const title=menu.querySelector('[class*="structuredTitle-"],[class*="titleText-"]');
+  const narrow=menu.matches('.w-65')||!!menu.closest('.w-65')||!!menu.querySelector('.w-65');
+  const rows=[];
+  for(const value of menu.querySelectorAll(amountSelector)){
+   if(value.closest('[role=menu]')!==menu)continue;
+   const row=value.closest('.flex.justify-between.gap-3.px-2.py-1,[role=menuitem][aria-disabled=true],[class*="itemBase-"].cursor-default');
+   if(!row||!menu.contains(row))continue;
+   const direct=row.matches('.flex.justify-between.gap-3.px-2.py-1')&&value.parentElement===row;
+   const display=!!value.closest('[data-menu-row-content]')&&row.matches('[aria-disabled=true],.cursor-default');
+   if(!(native&&direct||display))continue;
+   if(!narrow&&!title)continue;
+   if(!direct&&!row.matches('[aria-disabled=true]')&&!(narrow&&title&&row.matches('[class*="itemBase-"].cursor-default')))continue;
+   const raw=value.textContent.trim();
+   const found=raw.length<80&&raw.match(/(?:^|[^\d.,+\-])(\d{1,3}(?:[.,]\d+)?)\s*[%％]/u);
+   const percent=found?Number(found[1].replace(',','.')):NaN;
+   rows.push({row,value,percent});
+  }
+  if(menu.hasAttribute('data-am-usage'))clearMenu(menu);
+  if(!rows.length||(!narrow&&!rows.some(x=>x.percent>=0&&x.percent<=100)))return;
+  menu.setAttribute('data-am-usage','');
+  for(const {row,value,percent} of rows){
+   value.setAttribute('data-am-value','');
+   if(percent>=0&&percent<=100){
+    row.setAttribute('data-am-balance','percent');
+    row.style.setProperty('--am-share',percent+'%');
+    if(percent<=20)row.setAttribute('data-am-low','');
+   }else row.setAttribute('data-am-balance','number');
+  }
+  // The action is the only enabled item in the stock readout without add-ons.
+  const items=[...menu.querySelectorAll('[role=menuitem]:not([aria-disabled=true],[data-disabled],[disabled],[data-am-balance])')].filter(item=>item.closest('[role=menu]')===menu);
+  if(items.length===1&&(items[0].compareDocumentPosition(rows.at(-1).row)&Node.DOCUMENT_POSITION_PRECEDING))
+   items[0].setAttribute('data-am-manage','');
+ }
+ const readers=new Map();
+ function consider(menu){
+  if(readers.has(menu)||!menu.isConnected)return;
+  if(!menu.matches('.w-65,[class*="compactRows-"],[data-anchor-positioning="native"]')&&!menu.querySelector(amountSelector))return;
+  const watch=new MutationObserver(()=>refreshMenu(menu));
+  watch.observe(menu,{childList:true,subtree:true,characterData:true});
+  readers.set(menu,watch);refreshMenu(menu);
+ }
+ // Translate the untranslated shell command only in Simplified Chinese menus.
+ const translated=new Set();
+ function localize(menu){
+  if(!menu.isConnected||!menu.matches('.bg-codex-application-menu[role=menu]'))return;
+  const labels=[...menu.querySelectorAll(':scope > [role=menuitem] > span:first-child')];
+  if(!labels.some(n=>/^(返回|前进|放大|缩小|新聊天|切换全屏|查找)$/.test(n.textContent.trim())))return;
+  for(const label of labels){
+   if(label.childNodes.length===1&&label.firstChild.nodeType===3&&label.firstChild.data==='Switch between Chat and tabs'){
+    translated.add(label.firstChild);label.firstChild.data='在聊天与标签页之间切换';
+   }
+  }
+ }
+ document.querySelectorAll('.bg-codex-application-menu[role=menu]').forEach(localize);
+ function detect(node){
+  if(node.nodeType!==1)return;
+  if(node.matches(composer))addComposer(node);
+  else if(node.childElementCount&&(!boxes.size||!node.closest('[data-thread-user-message-navigation-content]')))node.querySelectorAll(composer).forEach(addComposer);
+  const shell=node.closest('.bg-codex-application-menu[role=menu]');
+  if(shell)localize(shell);
+  else if(node.childElementCount&&!node.closest('[data-thread-user-message-navigation-content]'))node.querySelectorAll('.bg-codex-application-menu[role=menu]').forEach(localize);
+  if(node.matches(usageSelector))consider(node);
+  if(node.matches(amountSelector)){const m=node.closest(usageSelector);if(m)consider(m)}
+  if(node.childElementCount)node.querySelectorAll(usageSelector).forEach(consider);
+ }
+ const overlays=new MutationObserver(changes=>{
+  for(const [t,info] of boxes)if(!t.isConnected||info.composer.parentElement!==t)untrack(t,info);
+  for(const [m,w] of readers)if(!m.isConnected){w.disconnect();readers.delete(m)}
+  for(const n of translated)if(!n.isConnected)translated.delete(n);
+  for(const change of changes){
+   if(!change.addedNodes.length||change.addedNodes.length===1&&change.addedNodes[0].nodeType!==1)continue;
+   if(change.target.nodeType===1&&change.target.closest('[data-transcript-key],[contenteditable=true],[data-markdown-text-style]'))continue;
+   for(const node of change.addedNodes)detect(node);
+  }
+ });
+ overlays.observe(document.body,{childList:true,subtree:true});
+ document.querySelectorAll(usageSelector).forEach(consider);
+ function releaseMenus(){
+  for(const n of translated)if(n.data==='在聊天与标签页之间切换')n.data='Switch between Chat and tabs';
+  translated.clear();
+  overlays.disconnect();
+  for(const [m,w] of readers){w.disconnect();clearMenu(m)}
+  readers.clear();
+ }
+
+ // Some conversations reuse the same message viewport. In that case a CSS
+ // entry transition won't fire. Only react to an active sidebar row change.
+ const area='main[data-app-shell-main-surface] [data-thread-user-message-navigation-content]';
+ let switchFrame=0,fade=null;
+ function cancelSwitch(){
+  if(switchFrame)cancelAnimationFrame(switchFrame);
+  switchFrame=0;
+  fade?.cancel();fade=null;
+ }
+ function quiet(){return reduced.matches||document.documentElement.dataset.reducedMotion==='true'||document.hidden}
+ function onSwitch(){
+  switchFrame=0;
+  if(quiet()||!sheet.isConnected||!frame.isConnected)return;
+  const content=frame.querySelector(area);
+  if(!content||!content.getClientRects().length||content.closest('[hidden],[aria-hidden=true]'))return;
+  // Never interrupt an existing transition or flash while rapidly selecting.
+  if(content.getAnimations().length||getComputedStyle(content).opacity!=='1')return;
+  fade?.cancel();
+  const motion=content.animate([{opacity:.81},{opacity:1}],{
+   duration:155*pace,easing:'cubic-bezier(.22,.62,.31,1)',id:'amber-switch'
+  });
+  fade=motion;
+  motion.onfinish=motion.oncancel=()=>{if(fade===motion)fade=null};
+ }
+ const switches=new MutationObserver(changes=>{
+  if(quiet())return cancelSwitch();
+  if(!switchFrame&&changes.some(m=>m.attributeName==='data-sidebar-active-conversation'&&m.oldValue===null&&m.target.isConnected&&m.target.matches('[data-sidebar-active-conversation]')&&m.target.closest('[data-sidebar-navigation-root]'))){
+   switchFrame=requestAnimationFrame(onSwitch);
+  }
+ });
+ switches.observe(frame,{attributes:true,attributeOldValue:true,subtree:true,attributeFilter:['data-sidebar-active-conversation']});
+ switches.observe(document.documentElement,{attributes:true,attributeFilter:['data-reduced-motion']});
+ reduced.addEventListener('change',cancelSwitch);
+ function releaseSwitches(){
+  switches.disconnect();
+  reduced.removeEventListener('change',cancelSwitch);
+  cancelSwitch();
+ }
+
+ // Preferences are strictly numeric. All effects are bound to this stylesheet.
+ // Amber 5.4. All navigation is local to the mounted conversation.
+ // No requests for history. Labels are made on demand and never persisted.
+ const railRoot=document.createElement('div');
+ railRoot.id='amber-reading';
+ railRoot.amberOwner=sheet;
+ const shadow=railRoot.attachShadow({mode:'open'});
+ const node=(tag,cls='',label='')=>{
+  const n=document.createElement(tag);
+  if(cls)n.className=cls;
+  if(label)n.textContent=label;
+  return n;
+ };
+ const btn=(label,cls,action)=>{
+  const el=node('button',cls);el.type='button';el.title=label;
+  el.setAttribute('aria-label',label);el.addEventListener('click',action);return el;
+ };
+ const rules=node('style');
+ rules.textContent=`[hidden]{display:none!important}
+ :host{font:13px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--am-strong);-webkit-app-region:no-drag}
+ *{box-sizing:border-box}
+ button{appearance:none;cursor:pointer;border:0;background:transparent;color:inherit;font:inherit;padding:0;border-radius:7px}
+ button:hover,button:focus-visible{color:var(--am-tag);background:var(--am-pick)}
+ button:focus-visible{outline:2px solid var(--am-bar);outline-offset:-1px}
+ .rail{position:fixed;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:12;width:26px}
+ .dots{display:flex;flex-direction:column;align-items:center}
+ .rail[data-compact]{width:18px;opacity:.65}
+ .rail[data-compact] .show{width:18px;background:var(--am-pop);box-shadow:0 0 0 1px var(--am-seam)}
+ .rail[data-compact]:is(:hover,:focus-within){opacity:1}
+ .point{width:25px;height:16px;display:grid;place-items:center}
+ .point::before{content:"";height:2px;width:7px;border-radius:2px;background:var(--am-subtle);opacity:.42}
+ .point:is([aria-current=true],:hover,:focus-visible)::before{width:15px;background:var(--am-copper,var(--am-tag));opacity:1}
+ .show{width:25px;height:26px;display:grid;place-items:center;color:var(--am-subtle)}
+ .show::before{content:"";display:block;width:13px;height:1.5px;border-radius:2px;background:currentColor;box-shadow:0 4px currentColor,0 -4px currentColor}
+ .show[aria-expanded=true]{background:var(--am-pick);color:var(--am-tag)}
+ .list{position:fixed;width:min(298px,calc(100vw - 28px));background:var(--am-pop);color:var(--am-strong);border:1px solid var(--am-seam);box-shadow:var(--am-large);border-radius:16px;padding:9px;margin:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;font:inherit}
+ .list:popover-open{display:flex;flex-direction:column;overflow:hidden}
+ .items{min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:13px;scrollbar-width:thin;scrollbar-color:var(--am-seam-strong) transparent}
+ @media (forced-colors:none){
+  .items[data-more-top]{--top-fade:transparent}
+  .items[data-more-bottom]{--bottom-fade:transparent}
+  .items{mask-image:linear-gradient(to bottom,var(--top-fade,black),black 12px,black calc(100% - 12px),var(--bottom-fade,black))}
+ }
+ .search{display:block;width:100%;border:1px solid var(--am-seam);border-radius:9px;background:var(--am-key);color:var(--am-strong);font:inherit;padding:6px 9px;flex:none;outline:none;caret-color:var(--am-tag);margin:4px 0}
+ .search:focus{border-color:var(--am-bar)}
+ .search::placeholder{color:var(--am-subtle)}
+ .empty{padding:15px 8px;text-align:center;color:var(--am-subtle)}
+ header,footer{display:flex;align-items:center;justify-content:space-between;padding:3px 5px;flex:none}
+ header{font-weight:600;font-size:14px}
+ header button{width:27px;height:27px;font:19px/1 "Segoe UI"}
+ footer{border-top:1px solid var(--am-seam);margin-top:7px;padding-top:7px}
+ footer button{padding:5px 8px;font-size:12px;color:var(--am-tag)}
+ .group{font-size:11px;font-weight:600;color:var(--am-subtle);padding:9px 8px 4px}
+ .link{width:100%;text-align:left;display:flex;align-items:center;gap:9px;padding:6px 8px}
+ .link span:first-child{font:11px/1.4 "Segoe UI";color:var(--am-tag);min-width:17px}
+ .link span:last-child{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ .link[aria-current=true]{background:var(--am-pick)}
+ .tip{position:fixed;z-index:90;max-width:min(365px,80vw);border-radius:9px;pointer-events:none;padding:6px 10px;background:var(--am-tip);color:var(--am-tip-text);box-shadow:var(--am-float);overflow-wrap:anywhere;max-height:40vh;overflow:hidden}
+ @media (prefers-reduced-motion:no-preference){:host(:not([data-still])) .point::before{transition:width .13s,opacity .13s}}
+ @media (forced-colors:active){.rail,.tip,.list{color:CanvasText;background:Canvas;border:1px solid CanvasText}.point::before{background:ButtonText;forced-color-adjust:none}}
+ @media print{.rail,.list,.tip{display:none!important}}`;
+ const rail=node('nav','rail'),dots=node('div','dots'),list=node('div','list'),tip=node('div','tip');
+ rail.setAttribute('aria-label','琥珀对话导航');
+ rail.hidden=tip.hidden=true;list.popover='auto';list.setAttribute('role','dialog');list.setAttribute('aria-label','对话目录');
+ const show=btn('对话目录','show',e=>{e.preventDefault();list.matches(':popover-open')?closeList():openList()});
+ show.popoverTargetElement=list;
+ show.setAttribute('aria-expanded','false');show.setAttribute('aria-haspopup','dialog');
+ rail.append(show,dots);shadow.append(rules,rail,list,tip);document.body.append(railRoot);
+ let config={},view=null,scrollBox=null,anchors=[],chapters=[],active=-1,topIndex=0,currentDots=[],cacheRect=null;
+ let updateTimer=0,scrollTick=0,idleTimer=0,tooltipTimer=0,hovered=null,glide=null,observedFooter=null;
+ let linked=[],positionTick=0;
+ const folds=new Map(),managed=new AbortController();
+ const listen=(el,type,fn,extra={})=>el.addEventListener(type,fn,{signal:managed.signal,...extra});
+ const activeRow='[data-sidebar-active-conversation] [data-sidebar-cycle-item]';
+ const rowSelector='[data-sidebar-navigation-root] [data-sidebar-cycle-item]';
+ const headerSelector='[data-final-response] [data-markdown-text-style] :is(h1,h2,h3,h4)';
+ const codeSelector='[data-final-response] [data-code-block]';
+ const bound=(n,a,b)=>Math.max(a,Math.min(b,n));
+ function closeList(){
+  if(list.matches(':popover-open'))list.hidePopover();
+  linked=[];list.onkeydown=null;list.replaceChildren();show.setAttribute('aria-expanded','false');
+ }
+ list.addEventListener('toggle',()=>{if(!list.matches(':popover-open'))closeList()});
+ function jump(item){
+  closeList();hideTip();
+  if(!scrollBox)return;
+  const viewport=scrollBox.getBoundingClientRect();
+  const top=item==='end'?scrollBox.scrollHeight:item===0?0:item?.isConnected&&view?.contains(item)?item.getBoundingClientRect().top-viewport.top+scrollBox.scrollTop-24:null;
+  if(top==null)return;
+  const far=Math.abs(top-scrollBox.scrollTop)>viewport.height*1.6;
+  scrollBox.scrollTo({top,behavior:quiet()||far?'instant':'smooth'});
+ }
+ function activeChapters(){
+  const area=scrollBox.getBoundingClientRect();
+  const y=area.top+Math.min(100,area.height*.23);
+  let group=null,delta=Infinity;
+  for(const el of new Set(chapters.map(h=>h.closest('[data-final-response]')))){
+   const b=el.getBoundingClientRect();
+   const d=Math.max(0,b.top-y,y-b.bottom);
+   if(d<delta){group=el;delta=d}
+   if(!d)break;
+  }
+  return group?chapters.filter(h=>group.contains(h)):[];
+ }
+ function placeList(){
+  if(!list.matches(':popover-open')||!scrollBox)return;
+  const bounds=scrollBox.getBoundingClientRect(),b=observedFooter?.getBoundingClientRect();
+  const floor=Math.min(innerHeight,bounds.bottom,b?.height?b.top:Infinity);
+  const available=floor-Math.max(0,bounds.top)-20;
+  if(available<144){closeList();return}
+  list.style.maxHeight=Math.min(480,available)+'px';
+  const r=show.getBoundingClientRect();
+  list.style.left=bound(r.left-list.offsetWidth-7,9,innerWidth-list.offsetWidth-8)+'px';
+  list.style.top=bound(r.top-46,Math.max(8,bounds.top+5),floor-list.offsetHeight-9)+'px';
+ }
+ function openList(){
+  hideTip();if(updateTimer){clearTimeout(updateTimer);refresh()}
+  if(!scrollBox||rail.hidden||!view?.isConnected)return;
+  mark();
+  const head=node('header','','对话目录'),done=btn('关闭目录','',()=>{closeList();show.focus({preventScroll:true})});
+  done.textContent='×';head.append(done);list.replaceChildren(head);
+  const items=node('div','items'),links=[],groups=[],terms=[],empty=node('div','empty','没有匹配的提问或小节');
+  const search=node('input','search');
+  search.type='search';search.placeholder='筛选已加载的提问与小节';search.autocomplete='off';search.spellcheck=false;
+  search.setAttribute('aria-label',search.placeholder);empty.hidden=true;empty.setAttribute('role','status');
+  function entries(els,title,isQuestion){
+   if(!els.length)return;
+   const section=node('section');section.append(node('div','group',title));groups.push(section);items.append(section);
+   els.forEach((el,i)=>{
+    const full=(el.textContent||'').trim().replace(/\s+/g,' ')||(isQuestion?'附件提问':'小节');
+    const name=full.slice(0,160);
+    const link=btn(name,'link',()=>jump(el));
+    link.append(node('span','',isQuestion?String(i+1).padStart(2,'0'):'§'),node('span','',name));
+    if(isQuestion&&active===i)link.setAttribute('aria-current','true');
+    if(!isQuestion&&el.tagName==='H3')link.style.paddingLeft='18px';
+    section.append(link);linked.push(el);links.push(link);terms.push((link.firstChild.textContent+' '+full).toLocaleLowerCase());
+   });
+  }
+  entries(activeChapters(),'附近回复的小节',false);
+  entries(anchors,'当前已加载的提问',true);
+  items.append(empty);
+  function edges(){
+   items.toggleAttribute('data-more-top',items.scrollTop>1);
+   items.toggleAttribute('data-more-bottom',items.scrollHeight-items.scrollTop-items.clientHeight>1);
+  }
+  items.addEventListener('scroll',edges,{passive:true});
+  function filter(){
+   const value=search.value.trim().toLocaleLowerCase();
+   links.forEach((a,i)=>{a.hidden=!!value&&!terms[i].includes(value)});
+   for(const g of groups)g.hidden=!g.querySelector('.link:not([hidden])');
+   empty.hidden=links.some(a=>!a.hidden);items.scrollTop=0;edges();
+  }
+  if(links.length>7&&scrollBox.clientHeight>230){list.append(search);search.addEventListener('input',filter)}
+  list.append(items);
+  const foot=node('footer');
+  for(const [text,target] of [['回到开头',0],['回到底部','end']]){
+   const b=btn(text,'',()=>jump(target));b.textContent=text;foot.append(b);
+  }
+  list.append(foot);
+  list.onkeydown=e=>{
+   if(e.target===search)e.stopPropagation();
+   if(e.isComposing||e.keyCode===229||e.altKey||e.metaKey||e.ctrlKey)return;
+   if(e.key==='Escape'){
+    e.preventDefault();e.stopPropagation();
+    if(search.value){search.value='';filter();search.focus()}else done.click();
+    return;
+   }
+   if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
+   const visible=links.filter(a=>!a.hidden);
+   if(e.key==='Enter'&&e.target!==search&&!visible.includes(e.target))return;
+   e.preventDefault();e.stopPropagation();if(!visible.length)return;
+   if(e.key==='Enter'){if(!e.repeat)(e.target===search?visible[0]:e.target).click();return}
+   const i=visible.indexOf(e.target);
+   visible[e.key==='ArrowDown'?(i+1)%visible.length:i<=0?visible.length-1:i-1].focus();
+  };
+  list.showPopover();show.setAttribute('aria-expanded','true');
+  placeList();
+  if(!list.matches(':popover-open'))return;
+  const selected=items.querySelector('[aria-current=true]');
+  if(selected&&items.scrollHeight>items.clientHeight)items.scrollTop=selected.getBoundingClientRect().top-items.getBoundingClientRect().top-items.clientHeight*.5;
+  edges();(search.isConnected?search:done).focus({preventScroll:true});
+ }
+ function hideTip(){clearTimeout(tooltipTimer);tip.hidden=true;tip.textContent='';hovered=null}
+ function pointTip(el,title,side){
+  hideTip();if(!title)return;
+  hovered=el;
+  tooltipTimer=setTimeout(()=>{
+   if(!el.isConnected||hovered!==el)return;
+   const b=el.getBoundingClientRect();
+   tip.textContent=title;tip.hidden=false;
+   tip.style.left=bound(side?b.right+7:b.left-tip.offsetWidth-5,6,innerWidth-tip.offsetWidth-7)+'px';
+   tip.style.top=bound(b.top+(b.height-tip.offsetHeight)/2,6,innerHeight-tip.offsetHeight-6)+'px';
+  },side?510:260);
+ }
+ listen(frame,'pointerover',e=>{
+  const row=e.target.closest?.(rowSelector);
+  if(!config.marker||!row||row===hovered||row.hasAttribute('title')||row.contains(e.relatedTarget))return;
+  const title=row.getAttribute('data-app-action-sidebar-thread-title');
+  if(title&&Array.from(row.querySelectorAll('.truncate,[class*=truncate],[class*=title i],.overflow-hidden,.min-w-0')).some(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+1))pointTip(row,title,true);
+ });
+ listen(frame,'pointerout',e=>{if(hovered&&!hovered.contains(e.relatedTarget))hideTip()});
+ listen(window,'blur',hideTip);
+ function mark(){
+  if(!view||!scrollBox||rail.hidden)return;
+  const y=scrollBox.getBoundingClientRect().top+Math.min(138,scrollBox.clientHeight*.28);
+  let lo=0,hi=anchors.length;
+  while(lo<hi){
+   const mid=(lo+hi)>>>1;
+   if(anchors[mid].getBoundingClientRect().top<=y)lo=mid+1;else hi=mid;
+  }
+  const atEnd=scrollBox.scrollTop>0&&scrollBox.scrollHeight-scrollBox.clientHeight-scrollBox.scrollTop<=2;
+  active=atEnd||!anchors.length?anchors.length-1:Math.max(0,lo-1);
+  const limit=cacheRect.count,first=bound(active-Math.floor(limit/2),0,Math.max(0,anchors.length-limit));
+  const slice=anchors.slice(first,first+limit);
+  if(first!==topIndex||slice.length!==currentDots.length||slice.some((x,i)=>currentDots[i]!==x)){
+   if(hovered&&dots.contains(hovered))hideTip();
+   topIndex=first;currentDots=slice;dots.replaceChildren();
+   slice.forEach((el,i)=>{
+    const b=btn('跳至已加载的第 '+(first+i+1)+' 个提问','point',()=>jump(el));
+    b.removeAttribute('title');
+    b.onpointerenter=()=>pointTip(b,(el.textContent||'').trim().slice(0,56)||'附件提问',false);
+    b.onpointerleave=hideTip;dots.append(b);
+   });
+  }
+  Array.from(dots.children).forEach((b,i)=>{
+   const value=String(first+i===active);if(b.getAttribute('aria-current')!==value)b.setAttribute('aria-current',value);
+  });
+ }
+ function layout(){
+  if(!view?.isConnected||!scrollBox||!config.timeline)return hideRail();
+  const rect=scrollBox.getBoundingClientRect();
+  const foot=observedFooter?.getBoundingClientRect();
+  const usable=Math.min(rect.bottom,innerHeight,foot?.height?foot.top:Infinity)-Math.max(0,rect.top);
+  const left=rect.right-40;
+  const right=(view.querySelector('[data-final-response]')||view).getBoundingClientRect().right;
+  const native=frame.querySelector('[data-thread-user-message-navigation-rail-list]');
+  const space=left>=right-2;
+  if(rect.width<360||usable<166||(!anchors.length&&!chapters.length)||rect.right>innerWidth+2||rect.top>=innerHeight||view.closest('[hidden],[inert],[aria-hidden=true]'))return hideRail();
+  const count=native?.offsetWidth||!space?0:bound(Math.floor((usable-90)/16),1,12);
+  cacheRect={count};rail.hidden=false;
+  rail.style.left=(count?left:rect.right-31)+'px';
+  rail.style.top=(Math.max(rect.top,0)+(count?Math.max(14,(usable-Math.min(count,anchors.length)*16-30)/2):6))+'px';
+  rail.toggleAttribute('data-compact',!count);mark();placeList();
+ }
+ function hideRail(){rail.hidden=true;closeList();hideTip();dots.replaceChildren();currentDots=[];cacheRect=null}
+ function undim(){frame.removeAttribute('data-am-reading');clearTimeout(idleTimer)}
+ function readMode(mode){
+  undim();
+  if(!config.focus||!view?.isConnected||!scrollBox||scrollBox.scrollHeight<scrollBox.clientHeight*1.45||matchMedia('(forced-colors:active)').matches)return;
+  frame.setAttribute('data-am-reading',mode);
+  if(mode==='reading')idleTimer=setTimeout(undim,4800);
+ }
+ function scroll(){
+  hideTip();
+  if(!scrollTick)scrollTick=requestAnimationFrame(()=>{scrollTick=0;mark()});
+ }
+ listen(frame,'wheel',e=>{if(scrollBox?.contains(e.target)&&!e.ctrlKey)readMode('reading')},{passive:true});
+ listen(frame,'keydown',e=>{if(['PageUp','PageDown','Home','End'].includes(e.key)&&!e.target.closest('[contenteditable=true],input,textarea'))readMode('reading')});
+ listen(frame,'focusin',e=>{
+  if(e.target.closest(composer)&&e.target.matches('[contenteditable=true],textarea'))readMode('writing');else undim();
+ });
+ listen(frame,'focusout',e=>{if(e.target.closest(composer))undim()});
+ listen(frame,'pointerover',e=>{if(frame.hasAttribute('data-am-reading')&&e.target.closest('[data-sidebar-navigation-root],[data-app-shell-titlebar],[data-app-shell-header-toolbar],[role=menubar]'))undim()});
+ listen(window,'blur',undim);
+ function forgetCode(block){
+  const entry=folds.get(block);if(!entry)return;
+  entry.host.remove();entry.pre.removeAttribute('data-am-folded');folds.delete(block);
+ }
+ function codeButtons(){
+  for(const [b,x] of folds)if(!config.fold||!view?.contains(b)||!b.contains(x.pre)||!x.host.isConnected||x.pre.closest('[hidden],[inert]')||b.matches('[data-code-block-pending=true],[data-source-visible=false]')||x.pre.scrollHeight<320)forgetCode(b);
+  if(!config.fold||!view)return;
+  for(const block of view.querySelectorAll(codeSelector)){
+   if(folds.has(block)||block.closest('pre,code,[data-code-block-preview],[contenteditable=true]')||block.matches('[data-code-block-pending=true],[data-source-visible=false]'))continue;
+   const pre=block.querySelector('[data-code-block-source]:not([hidden],[inert])')||block.querySelector('pre');
+   if(!pre||pre.scrollHeight<350||pre.closest('[data-code-block-preview-pane],[hidden],[inert]')||pre.querySelector('textarea,[contenteditable=true]'))continue;
+   const h=node('div');h.setAttribute('data-am-fold-control','');
+   const root=h.attachShadow({mode:'open'}),st=node('style');
+   st.textContent=':host{display:flex;justify-content:flex-end;margin:3px 0 5px}button{font:12px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;padding:2px 8px;border-radius:7px;background:var(--am-key);color:var(--am-tag);border:1px solid var(--am-seam);cursor:pointer}button:hover{background:var(--am-pick)}@media print{:host{display:none}}';
+   const change=fold=>{pre.toggleAttribute('data-am-folded',fold);b.setAttribute('aria-expanded',String(!fold));b.textContent=fold?'展开代码  ＋':'折叠代码  −';b.setAttribute('aria-label',b.textContent);b.title=b.textContent};
+   const b=btn('折叠代码','',()=>change(!pre.hasAttribute('data-am-folded')));
+   change(false);root.append(st,b);block.before(h);
+   folds.set(block,{host:h,pre});
+  }
+ }
+ const codeObserver=new MutationObserver(scheduleCode);
+ let codeTimer=0;
+ function scheduleCode(){
+  if(codeTimer||!config.fold)return;
+  codeTimer=setTimeout(()=>{codeTimer=0;codeButtons()},160);
+ }
+ function refresh(){
+  updateTimer=0;
+  const next=Array.from(frame.querySelectorAll('main[data-app-shell-main-surface] [data-app-action-timeline-scroll] [data-thread-user-message-navigation-content]')).find(el=>!el.closest('[hidden],[inert],[aria-hidden=true]')&&el.getClientRects().length)||null;
+  if(next!==view||(next?.closest('[data-app-action-timeline-scroll]')||null)!==scrollBox){
+   hideRail();hideTip();undim();
+   scrollBox?.removeEventListener('scroll',scroll);
+   observeSize.disconnect();view=next;observedFooter=null;
+   scrollBox=view?.closest('[data-app-action-timeline-scroll]')||null;
+   if(scrollBox){scrollBox.addEventListener('scroll',scroll,{passive:true});observeSize.observe(scrollBox)}
+  }
+  const footer=scrollBox?.querySelector('[data-thread-scroll-footer]')||null;
+  if(footer!==observedFooter){
+   if(observedFooter)observeSize.unobserve(observedFooter);
+   observedFooter=footer;if(footer)observeSize.observe(footer);
+  }
+  anchors=view&&config.timeline?[...view.querySelectorAll('[data-user-message-bubble]')].filter(a=>a.getClientRects().length&&!a.parentElement.closest('[data-user-message-bubble]')):[];
+  chapters=view&&config.timeline?[...view.querySelectorAll(headerSelector)].filter(a=>a.getClientRects().length):[];
+  if(list.matches(':popover-open')&&linked.some(n=>!view?.contains(n)))closeList();
+  codeObserver.disconnect();
+  if(config.fold&&view)for(const block of view.querySelectorAll(codeSelector)){
+   codeObserver.observe(block,{subtree:true,characterData:true,childList:true,attributes:true,attributeFilter:['data-code-block-pending','data-source-visible','hidden','inert']});
+  }
+  layout();clearTimeout(codeTimer);codeTimer=0;codeButtons();
+ }
+ function schedule(){if(!updateTimer)updateTimer=setTimeout(refresh,115)}
+ const observeSize=new ResizeObserver(()=>{
+  if(!positionTick)positionTick=requestAnimationFrame(()=>{positionTick=0;layout()});
+ });
+ const relevant='[data-thread-user-message-navigation-content],[data-turn-key],[data-user-message-bubble],[data-final-response],[data-code-block],pre,h1,h2,h3,h4,[data-thread-user-message-navigation-rail-list],[data-thread-scroll-footer]';
+ const changes=new MutationObserver(batch=>{
+  if(!config.timeline&&!config.focus&&!config.fold)return;
+  if(view&&!view.isConnected)return schedule();
+  for(const record of batch){
+   if(record.target.closest?.('[data-composer-placement],[data-sidebar-navigation-root]'))continue;
+   if(record.target.closest?.('[data-code-block]'))continue;
+   for(const group of [record.addedNodes,record.removedNodes])for(const child of group){
+    if(child.nodeType===1&&(child.matches(relevant)||child.childElementCount&&child.querySelector(relevant)))return schedule();
+   }
+  }
+ });
+ changes.observe(frame,{childList:true,subtree:true});
+ listen(window,'resize',()=>{closeList();schedule()});
+ const indicator=node('div');
+ indicator.id='amber-selection-glide';indicator.setAttribute('aria-hidden','true');
+ document.body.append(indicator);
+ function finishGlide(){
+  glide?.cancel();glide=null;indicator.hidden=true;frame.removeAttribute('data-am-glide');
+ }
+ finishGlide();
+ const moving=new MutationObserver(rs=>{
+  closeList();hideTip();schedule();
+  const newRow=frame.querySelector(activeRow);
+  const previous=rs.find(m=>m.oldValue!==null&&!m.target.hasAttribute('data-sidebar-active-conversation'))?.target.querySelector('[data-sidebar-cycle-item]');
+  if(!config.marker||!newRow||!previous?.isConnected||newRow===previous||quiet())return finishGlide();
+  const a=previous.getBoundingClientRect(),b=newRow.getBoundingClientRect();
+  const box=newRow.closest('[data-app-action-sidebar-scroll],[data-sidebar-navigation-root]')?.getBoundingClientRect();
+  if(!box||Math.abs(a.x-b.x)>6||!a.height||!b.height||Math.abs(b.y-a.y)>320||Math.min(a.y,b.y)<box.top||Math.max(a.bottom,b.bottom)>box.bottom)return finishGlide();
+  const start=glide?indicator.getBoundingClientRect().top:a.y+6;
+  finishGlide();indicator.hidden=false;frame.setAttribute('data-am-glide','');
+  Object.assign(indicator.style,{left:b.x+'px',top:b.y+6+'px',height:Math.max(8,b.height-12)+'px'});
+  const motion=indicator.animate([{transform:'translateY('+(start-b.y-6)+'px)'},{transform:'translateY(0)'}],{duration:155*pace,easing:'cubic-bezier(.22,.62,.31,1)'});
+  glide=motion;motion.onfinish=()=>{if(glide===motion)finishGlide()};
+ });
+ moving.observe(frame,{attributes:true,attributeOldValue:true,subtree:true,attributeFilter:['data-sidebar-active-conversation']});
+ listen(frame,'scroll',e=>{if(e.target.closest?.('[data-sidebar-navigation-root]')){finishGlide();hideTip()}},{capture:true,passive:true});
+ function setReading(v){
+  config={focus:v?.focus!==0,timeline:v?.timeline!==0,marker:v?.marker!==0,fold:v?.fold!==0};
+  railRoot.toggleAttribute('data-still',quiet());undim();hideTip();finishGlide();
+  clearTimeout(updateTimer);refresh();
+ }
+ function releaseReading(){
+  changes.disconnect();moving.disconnect();observeSize.disconnect();codeObserver.disconnect();managed.abort();
+  clearTimeout(codeTimer);cancelAnimationFrame(positionTick);
+  scrollBox?.removeEventListener('scroll',scroll);
+  cancelAnimationFrame(scrollTick);clearTimeout(updateTimer);finishGlide();hideTip();undim();closeList();
+  for(const b of folds.keys())forgetCode(b);
+  railRoot.remove();indicator.remove();
+ }
+
+ const options=document.createElement('style');
+ options.id='amber-settings-5';
+ sheet.after(options);
+ let pace=1,radius=25,strength=1;
+ let effectPrefs={},effectsReady=false;
+ function applyOptions(v={}){
+  effectPrefs=v||{};if(effectsReady)queueEffects();
+  const read=(k,min,max,base)=>Number.isFinite(v?.[k])?Math.max(min,Math.min(max,Math.round(v[k]))):base;
+  const glass=read('glass',55,100,86),blur=read('blur',0,40,22),warm=read('warm',0,24,6);
+  radius=read('round',14,34,25);
+  pace=100/read('speed',60,150,100);
+  strength=read('light',0,120,90)/100;
+  options.textContent=':root{--am-speed:'+pace+';--am-glass:'+glass+'%;--am-blur:'+blur+'px;--am-warm:'+warm+'%;--am-round:'+radius+'px;--am-level:'+strength+';--am-intensity:'+strength+'}';
+  clear();
+  setReading(v);
+  return true;
+ }
+ sheet.amberSet=applyOptions;
+ applyOptions(initial);
+ const pending=new Map();
+ function scrolled(e){
+  const el=e.target;
+  if(!el.matches?.('[data-app-action-sidebar-scroll],[data-settings-nav-scroll-container],[data-app-action-timeline-scroll],[data-space-tree-scroll]'))return;
+  if(!pending.has(el))el.setAttribute('data-am-scroll','');
+  clearTimeout(pending.get(el));
+  pending.set(el,setTimeout(()=>{el.removeAttribute('data-am-scroll');pending.delete(el)},740));
+ }
+ frame.addEventListener('scroll',scrolled,{capture:true,passive:true});
+ function inactive(){frame.toggleAttribute('data-am-inactive',!document.hasFocus())}
+ window.addEventListener('focus',inactive);
+ window.addEventListener('blur',inactive);
+ // Environment and reasoning are independent visual channels. Only observe
+ // the two committed toolbar controls. Never interact with either control.
+ const effectEvents=new AbortController(),modeBoxes=new Map();
+ const permissionKey='button[data-composer-navigation-target="permissions"]';
+ const effortKey='button[data-selected-reasoning-effort],button[data-composer-navigation-target="reasoning"]';
+ function decor(tag,id,parent=document.body){
+  const el=document.createElement(tag);
+  el.id=id;el.setAttribute('aria-hidden','true');el.inert=true;
+  parent.append(el);return el;
+ }
+ const field=decor('div','amber-astra-sky'),alarm=decor('div','amber-access-rim');
+ const warning=decor('span','amber-access-caption',alarm);warning.textContent='完全访问';
+ function svg(parent,view){
+  const ns='http://www.w3.org/2000/svg',art=document.createElementNS(ns,'svg');
+  art.setAttribute('viewBox',view);art.setAttribute('fill','none');art.setAttribute('focusable','false');
+  parent.append(art);
+  return (d,width=1,opacity=1,fill='none')=>{
+   const path=document.createElementNS(ns,'path');
+   for(const [k,v] of Object.entries({d,stroke:'currentColor','stroke-width':width,'stroke-linejoin':'round','stroke-linecap':'round',opacity,fill}))path.setAttribute(k,v);
+   art.append(path);return path;
+  };
+ }
+ const triangle=(el)=>{
+  const p=svg(el,'0 0 24 24');p('M10.4 4a1.8 1.8 0 0 1 3.2 0l8.1 14a1.8 1.8 0 0 1-1.6 2.7H3.9A1.8 1.8 0 0 1 2.3 18Z',1.85);
+  p('M12 9v5M12 17v.2',2.3);
+ };
+ triangle(warning);
+ // A one-shot infinity trace and alert scan. Edge lights stay in narrow
+ // clipped strips, without an animation loop on the whole viewport.
+ const infinity=decor('section','amber-infinity',field);
+ const trace=svg(infinity,'0 0 1200 760');
+ infinity.firstChild.setAttribute('preserveAspectRatio','none');
+ for(const offset of [-16,-7,0,7,16]){
+  const t=92+offset, y=760-t;
+  const loop=trace('M600 380 C 798 '+t+' 1136 '+(t-155)+' 1136 380 S 805 '+(y+120)+' 600 380 S 64 '+(t-170)+' 64 380 S 402 '+(y+140)+' 600 380 Z',offset?1.1:2.8,offset?.55:.9);
+  loop.setAttribute('pathLength','1000');
+  loop.style.setProperty('--trail-shift',Math.abs(offset)*7+'ms');
+ }
+ const middlePath=infinity.firstChild.children[2].getAttribute('d');
+ for(let i=0;i<4;i++){
+  const spark=trace(middlePath,i%2?4:8,i%2?1:.56);
+  spark.setAttribute('pathLength','1000');spark.dataset.spark=i;
+ }
+ const scan=decor('section','amber-scan',alarm);
+ const beacon=decor('section','amber-beacon',alarm);
+ triangle(beacon);
+ for(const p of beacon.firstChild.children)p.setAttribute('pathLength','100');
+ for(const side of ['left','right','top','bottom']){
+  const light=decor('section','amber-silk-'+side,field);
+  light.className='am-silk '+side;
+  const rail=decor('section','amber-guard-'+side,alarm);
+  rail.className='am-guard '+side;
+ }
+ for(const corner of ['nw','ne','sw','se']){
+  const lock=decor('section','amber-lock-'+corner,alarm);
+  lock.className='am-lock '+corner;
+  const ink=svg(lock,'0 0 128 84');
+  ink('M9 74V19L19 9H120',2,.86);
+  ink('M13 50V20L20 13H80',1,.65);
+  ink('M10 23V18L18 10H23Z',0,.7,'currentColor');
+  ink('M85 13H103M109 13H115',2,.55);
+ }
+ for(const corner of ['nw','se']){
+  const cuts=decor('div','amber-prism-'+corner,field),lines=svg(cuts,'0 0 380 220');
+  lines('M0 0H310L170 22 40 96 0 192Z',0,.13,'currentColor');
+  lines('M0 0H195L86 36 0 138Z',0,.13,'currentColor');
+  lines('M0 210 48 89 165 23 352 0M0 155 90 38 238 0M0 81 117 0',1.1,.45);
+  lines('M12 126 90 38 168 22 214 0M0 116 49 89 90 38 117 0',.9,.32);
+  lines('M10 82 13 74 16 82 24 85 16 88 13 96 10 88 2 85Z',0,.86,'currentColor');
+  const wave=decor('div','amber-wave-'+corner,field),draw=svg(wave,'0 0 380 220');
+  for(let n=0;n<7;n++)draw('M-12 '+(122+n*14)+' C 77 '+(105+n*7)+' 3 '+(10+n*9)+' 123 '+(26+n*3)+' S 218 '+(-28+n*6)+' 380 -6',n===2?1.65:.85,.43-Math.abs(n-2)*.07);
+  const warn=decor('div','amber-warning-'+corner,alarm);triangle(warn);
+ }
+ const channel=(el,attr,value)=>{
+  if(value){if(el.getAttribute(attr)!==value)el.setAttribute(attr,value)}
+  else if(el.hasAttribute(attr))el.removeAttribute(attr);
+ };
+ function textOf(n){return (n||'').replace(/[\u200b-\u200f\u2060\ufeff]/g,'').replace(/\s+/g,' ').trim()}
+ function detectMode(c){
+  const model=c.querySelector(effortKey),perm=c.querySelector(permissionKey);
+  const label=textOf(model?.textContent)||textOf(model?.getAttribute('aria-label'));
+  const effort=(model?.dataset.selectedReasoningEffort||'').trim().toLowerCase();
+  const active=/\bastra\b/i.test(model?.innerText||'')||/\bastra\b/i.test(label)||/\bastra\b/i.test(model?.getAttribute('aria-label')||'');
+  // An absent or loading control is not a selection of the normal tier.
+  let mode=!model||!label||model.getAttribute('aria-busy')==='true'?null:'';
+  if(active){
+   if(effort==='ultra'||effort==='persistent')mode=effort;
+   else if(!effort){
+    const visible=textOf(model.innerText)||label;
+    if(/ultra$/i.test(visible))mode='ultra';
+    else if(/(?:persistent|持续|持續)$/i.test(visible))mode='persistent';
+    else if(/astra\s*(?:[…⋯.]*)$/i.test(visible))mode=null;
+   }
+  }
+  const labels=perm?[perm.textContent,perm.innerText,perm.getAttribute('aria-label'),perm.querySelector('.sr-only')?.textContent].map(textOf).filter(Boolean):[];
+  const full=labels.some(t=>/^(?:(?:(?:始终|总是)?允许|允許)?(?:完全访问(?:权限)?|完全存取(?:權限)?|完全存取權|完全访问权|完全訪問|完全访问模式)|始终允许访问|full access|(?:always )?allow full access)$/i.test(t));
+  return {mode:effectPrefs[mode]===0?'':mode,access:effectPrefs.warning===0?'':full?'full':labels.length?'':null,model,perm};
+ }
+ const introductions=new Map();
+ let effectTick=0;
+ function queueEffects(){if(!effectTick)effectTick=requestAnimationFrame(drawEffects)}
+ // Keep the last confirmed selection independent of the lifetime of a
+ // particular composer. An unknown reading never generates an exit or an
+ // entrance. After a short gap, remove decorations quietly, retaining only
+ // the tier name so that a later remount cannot replay the same animation.
+ const tierState={},accessState={};
+ function settle(state,raw,button,starting=false){
+  const previous=state.value,model=state===tierState;
+  if(previous&&effectPrefs[model?previous:'warning']===0)raw='';
+  const missing=raw==null;
+  const tentative=model&&previous&&raw===''&&effectPrefs[previous]!==0&&
+   (starting||state.button!==button||state.pending==='reset'||state.pending==='gap');
+  if(missing||tentative){
+   if(missing)state.button=null;
+   const pending=missing?'gap':'reset';
+   if(!previous)return {value:'',quiet:true};
+   if(state.pending!==pending){
+    clearTimeout(state.timer);
+    state.pending=pending;
+    const delay=missing?(model?600:350):240;
+    state.until=performance.now()+delay;
+    state.timer=setTimeout(queueEffects,delay+8);
+   }
+   if(performance.now()<state.until)return {value:previous,quiet:true};
+   if(missing)return {value:'',quiet:true};
+  }
+  clearTimeout(state.timer);state.pending=null;
+  state.value=raw;state.button=button;
+  return {value:raw,quiet:previous===undefined||previous===raw};
+ }
+ function drawEffects(){
+  effectTick=0;
+  const rows=[];
+  let selected=null,priority=-1;
+  for(const [c,entry] of modeBoxes){
+   const parent=c.parentElement;
+   if(!parent||!c.isConnected)continue;
+   const visible=c.getClientRects().length&&c.offsetWidth&&!c.closest('[inert],[hidden],[aria-hidden=true]')&&getComputedStyle(c).visibility!=='hidden';
+   const row={parent,entry,...(visible?detectMode(c):{mode:'',access:''})};
+   rows.push(row);
+   if(!visible)continue;
+   const rank=(c.matches(':focus-within')?8:0)+(c.closest('main[data-app-shell-main-surface]')?4:0)+(c.closest('[data-thread-scroll-footer]')?2:0);
+   if(rank>priority){selected=row;priority=rank}
+  }
+  const starting=!!selected&&performance.now()<(boxes.get(selected.parent)?.settleUntil||0);
+  const tier=settle(tierState,selected?.mode,selected?.model,starting);
+  const access=settle(accessState,selected?.access,selected?.perm);
+  const currentMode=tier.value,red=access.value==='full';
+  for(const row of rows){
+   const {parent,entry}=row;
+   const mode=row===selected?currentMode:row.mode||'';
+   channel(parent,'data-am-astra',mode);channel(parent,'data-am-access',row===selected?access.value:row.access);
+   if(mode&&entry.tag.parentElement!==parent)parent.append(entry.tag);
+   if(mode!==entry.mode){
+    if(!mode)entry.tag.remove();
+    entry.mode=mode;entry.tag.textContent=mode==='ultra'?'◆  ULTRA':mode==='persistent'?'∞  持续':'';
+    if(parent===host)clear();
+   }
+  }
+  fading(field,'data-am-astral',currentMode,document.body,false,tier.quiet);
+  fading(alarm,'data-am-alert',access.value,document.body,false,access.quiet);
+  channel(field,'data-am-astral',currentMode);
+  channel(frame,'data-am-astral',currentMode);
+  channel(alarm,'data-am-alert',red?'full':'');
+  channel(frame,'data-am-alert',red?'full':'');
+  if(red){
+   const bar=frame.querySelector('[role=menubar]'),rect=bar?.getBoundingClientRect();
+   const start=(rect?.right||0)+12,end=innerWidth-260;
+   warning.hidden=!rect||rect.height<14||end-start<110;
+   const room=end-start>=214?104:54;
+   warning.toggleAttribute('data-wide',room===104);
+   if(!warning.hidden){
+    warning.style.left=Math.round(Math.min(end-room,Math.max(start+room,innerWidth/2)))+'px';
+    warning.style.top=Math.round(rect.top+rect.height/2)+'px';
+   }
+  }
+ }
+ function fading(root,attr,value,surface=document.body,replay=false,silent=false){
+   const same=root.getAttribute(attr)===value||(!value&&!root.hasAttribute(attr));
+   if(same&&!replay)return;
+   const id=attr==='data-am-astral'?'amber-echo-model':'amber-echo-alert';
+   const old=surface.querySelector(':scope > #'+id);
+   old?.remove();
+   clearTimeout(introductions.get(root));root.removeAttribute('data-am-intro');
+   if(silent)return;
+   if(same&&replay)void root.offsetWidth;
+   if(!quiet()&&!same&&root.hasAttribute(attr)){
+    const echo=document.createElement('div');
+    echo.id=id;
+    const paint=getComputedStyle(root);
+    Object.assign(echo.style,{position:'fixed',inset:'0',pointerEvents:'none',zIndex:'7',backgroundImage:paint.backgroundImage,boxShadow:paint.boxShadow});
+    echo.inert=true;echo.setAttribute('aria-hidden','true');surface.append(echo);
+    echo.dataset.leaving=root.getAttribute(attr);
+    if(!value&&echo.dataset.leaving==='persistent')echo.append(infinity.firstChild.cloneNode(true));
+    const fade=echo.animate([{opacity:.87},{opacity:0}],{duration:(value?460:670)*pace,easing:'ease-out'});
+    fade.oncancel=fade.onfinish=()=>echo.remove();
+   }
+   if(!quiet()&&value){
+    root.setAttribute('data-am-intro',value);
+    introductions.set(root,setTimeout(()=>root.removeAttribute('data-am-intro'),1750*pace));
+   }
+ }
+ // Preview reuses the drawing machinery on decorative clones alone. It can
+ // never write the production frame's status or invoke an app command.
+ sheet.amberStage=surface=>{
+  if(!surface?.getRootNode?.().host||surface.getRootNode().host.id!=='amber-center')return;
+  const sky=field.cloneNode(true),rim=alarm.cloneNode(true);
+  for(const el of [sky,rim]){
+   el.removeAttribute('data-am-astral');el.removeAttribute('data-am-alert');el.removeAttribute('data-am-intro');
+  }
+  const badge=rim.querySelector('#amber-access-caption');
+  if(badge){
+   badge.hidden=false;badge.setAttribute('data-wide','');
+   badge.firstChild.nodeValue='警示试播';
+   badge.style.cssText='left:50%;top:26px';
+  }
+  surface.append(sky,rim);
+  return {
+   set(mode,red,replay=false){
+    const choice=['ultra','persistent'].includes(mode)?mode:'',alert=red?'full':'';
+    fading(sky,'data-am-astral',choice,surface,replay);fading(rim,'data-am-alert',alert,surface,replay);
+    channel(sky,'data-am-astral',choice);channel(rim,'data-am-alert',alert);
+   },
+   dispose(){
+    for(const el of [sky,rim]){clearTimeout(introductions.get(el));introductions.delete(el);el.remove()}
+   }
+  }
+ };
+ function modeTrack(c,t){
+  const tag=document.createElement('span');tag.setAttribute('data-am-emblem','');tag.setAttribute('aria-hidden','true');tag.inert=true;
+  const mo=new MutationObserver(records=>{
+   for(const rec of records){
+    const e=rec.target.nodeType===1?rec.target:rec.target.parentElement;
+    if(!e||e.closest('[contenteditable=true],textarea'))continue;
+    if(e.closest(effortKey+','+permissionKey)||rec.type==='attributes'||rec.type==='childList'&&[...rec.addedNodes,...rec.removedNodes].some(n=>n.nodeType===1&&(n.matches('button')||n.querySelector('button'))))return queueEffects();
+   }
+  });
+  mo.observe(c,{subtree:true,characterData:true,attributes:true,attributeFilter:['data-selected-reasoning-effort','data-composer-navigation-target','aria-label','data-reasoning-effort','aria-busy','hidden','aria-hidden'],childList:true});
+  modeBoxes.set(c,{tag,mo,mode:''});queueEffects();
+ }
+ function modeForget(t,c){
+  const entry=modeBoxes.get(c);if(!entry)return;
+  entry.mo.disconnect();entry.tag.remove();modeBoxes.delete(c);
+  t.removeAttribute('data-am-astra');t.removeAttribute('data-am-access');queueEffects();
+ }
+ for(const name of ['focusin','focusout','resize','pageshow'])window.addEventListener(name,queueEffects,{signal:effectEvents.signal});
+ function releaseModes(){
+  delete sheet.amberStage;
+  for(const state of [tierState,accessState]){clearTimeout(state.timer);state.button=null}
+  effectEvents.abort();cancelAnimationFrame(effectTick);
+  introductions.forEach(timer=>clearTimeout(timer));introductions.clear();
+  document.getElementById('amber-echo-model')?.remove();document.getElementById('amber-echo-alert')?.remove();
+  field.remove();alarm.remove();frame.removeAttribute('data-am-astral');frame.removeAttribute('data-am-alert');
+ }
+
+ effectsReady=true;
+ const boxes=new Map();
+ const resize=new ResizeObserver(entries=>{
+  queueEffects();
+  for(const {target:t} of entries){
+   if(!boxes.has(t)||!t.offsetWidth)continue;
+   const length=2*(t.offsetWidth+t.offsetHeight);
+   const seconds=Math.min(15,Math.max(6.8,length/193));
+   set(t,'--am-duration',seconds.toFixed(2)+'s');
+  }
+ });
+ function flash(t,info){
+  const active=getComputedStyle(t).getPropertyValue('--am-playing').trim()==='1';
+  if(active===info.active)return;
+  info.active=active;info.settleUntil=performance.now()+280;
+  clearTimeout(info.timer);
+  t.removeAttribute('data-am-end');t.removeAttribute('data-am-begin');
+  if(active&&host===t)clear();
+  if(quiet()||!strength||!t.offsetWidth)return;
+  const field=active?'data-am-begin':'data-am-end';
+  t.setAttribute(field,'');
+  info.timer=setTimeout(()=>t.removeAttribute(field),active?230:320);
+ }
+ function untrack(t,info){
+  modeForget(t,info.composer);resize.unobserve(t);info.watch.disconnect();clearTimeout(info.timer);
+  t.removeAttribute('data-am-begin');t.removeAttribute('data-am-end');
+  t.style.removeProperty('--am-duration');boxes.delete(t);
+ }
+ function addComposer(c){
+  const t=c.parentElement;
+  if(!t||boxes.has(t)||!c.closest('[data-composer-placement]'))return;
+  const info={active:getComputedStyle(t).getPropertyValue('--am-playing').trim()==='1',composer:c};
+  info.watch=new MutationObserver(rs=>{
+   if(rs.some(m=>m.type==='attributes'?m.target.tagName==='BUTTON':
+    [...m.addedNodes,...m.removedNodes].some(n=>n.nodeType===1&&(n.tagName==='BUTTON'||n.querySelector('button')))))flash(t,info);
+  });
+  info.watch.observe(c,{attributes:true,attributeFilter:['aria-label','data-testid','data-dictation-button','hidden','aria-hidden'],subtree:true,childList:true});
+  modeTrack(c,t);boxes.set(t,info);resize.observe(t);
+ }
+ frame.querySelectorAll(composer).forEach(addComposer);
+ function releaseOptions(){
+  window.removeEventListener('focus',inactive);window.removeEventListener('blur',inactive);
+  frame.removeAttribute('data-am-inactive');
+  frame.removeEventListener('scroll',scrolled,true);
+  for(const [el,timer] of pending){clearTimeout(timer);el.removeAttribute('data-am-scroll')}
+  pending.clear();
+  for(const [t,info] of boxes)untrack(t,info);
+  resize.disconnect();releaseModes();
+  options.remove();delete sheet.amberSet;
+ }
+
+ sheet.amberVersion='5.5.2';
+ sheet.amberFrame=frame;
+ sheet.amberRelease=()=>{
+  delete sheet.amberVersion;delete sheet.amberFrame;
+  releaseReading();
+  releaseOptions();
+  releaseSwitches();
+  releaseMenus();
+  clear();
+  frame.removeEventListener('pointermove',move);
+  frame.removeEventListener('pointerleave',clear);
+  frame.removeEventListener('pointercancel',clear);
+  window.removeEventListener('blur',clear);
+  reduced.removeEventListener('change',clear);
+  delete sheet.amberRelease;
+ };
+ return true;
+}
+// The settings UI lives in a shadow root. Only the local theme can consume
+// a pending numeric preset or a fixed restore command. No network in the page.
+function installCenter(sheet,initial,css,standalone=false,initialLight=0){
+ if(!sheet?.amberSet||!sheet.amberRelease||!document.body)return false;
+ const frame=sheet.amberFrame,root=document.createElement('div'),events=new AbortController();
+ document.getElementById('amber-center')?.remove();
+ root.id='amber-center';
+ const sh=root.attachShadow({mode:'open'});
+ const $=sel=>sh.querySelector(sel),all=sel=>Array.from(sh.querySelectorAll(sel));
+ const dom=(tag,parent,attrs={},content='')=>{
+  const n=document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
+  if(content)n.textContent=content;
+  parent.append(n);return n;
+ };
+ const style=dom('style',sh,{},css);
+ const svg=(parent,name)=>{
+  const icons={
+   sliders:'M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
+   close:'M6 6l12 12M6 18 18 6',
+   undo:'M4 5v6h6M4 11a8 8 0 1 1 2 7',
+   check:'M5 12l4 4L19 6',
+   prism:'M12 2 3 10l9 12 9-12Z M3 10h18M12 2l-4 8 4 12 4-12Z',
+   ring:'M12 12C9 7 8 6.8 6 6.8 0 6.8 0 17.2 6 17.2 8 17.2 9 17 12 12S16 6.8 18 6.8C24 6.8 24 17.2 18 17.2 16 17.2 15 17 12 12Z',
+   warn:'M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3Z M12 9v5M12 17v.2',
+   book:'M12 6C9 4 5 4 2 4v15c3 0 7 0 10 2 3-2 7-2 10-2V4c-3 0-7 0-10 2Zm0 0v15',
+   spark:'M12 2c1 7 3 9 10 10-7 1-9 3-10 10-1-7-3-9-10-10 7-1 9-3 10-10Z',
+   play:'M6 4v16l13-8Z',
+   moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z',
+   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
+   more:'M5 9l7 7 7-7'
+  };
+  const ns='http://www.w3.org/2000/svg',el=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+  el.setAttribute('viewBox','0 0 24 24');el.setAttribute('aria-hidden','true');el.setAttribute('focusable','false');path.setAttribute('d',icons[name]);
+  el.append(path);parent.append(el);return el;
+ };
+ const gem=parent=>dom('span',parent,{class:'gem','aria-hidden':'true'});
+ const btn=(parent,c,title,props={})=>dom('button',parent,{type:'button',class:c,...props},title);
+ const trigger=btn(sh,'launch','',{'aria-label':'琥珀控制中心','aria-controls':'center','aria-expanded':'false','aria-haspopup':'dialog',title:'琥珀控制中心'});
+ gem(trigger);dom('span',trigger,{class:'name'},'琥珀');svg(trigger,'sliders');
+ const panel=dom('section',sh,{id:'center',role:'dialog','aria-labelledby':'title',hidden:''});
+ const header=dom('header',panel);
+ gem(header);dom('h2',header,{id:'title'},'琥珀控制中心');
+ dom('span',header,{class:'version'},'5.5.2');
+ const dayNight=btn(header,'day-night','',{role:'switch','aria-checked':'false','aria-label':'夜间模式'});
+ svg(dayNight,'sun');svg(dayNight,'moon');
+ const x=btn(header,'close','',{'aria-label':'关闭控制中心',title:'关闭'});svg(x,'close');
+ const bar=dom('nav',panel,{role:'tablist','aria-label':'设置分组'});
+ const body=dom('div',panel,{class:'body'});
+ const tabs=[],pages=[];
+ const mainLabels=['外观','独立特效','阅读与维护'];
+ mainLabels.forEach((name,i)=>{
+  const t=btn(bar,'tab','',{role:'tab',id:'tab'+i,'aria-controls':'page'+i});
+  svg(t,['sliders','spark','book'][i]);dom('span',t,{},name);
+  tabs.push(t);
+  pages.push(dom('section',body,{role:'tabpanel',id:'page'+i,'aria-labelledby':'tab'+i,hidden:''}));
+  t.onclick=()=>tab(i);
+  t.onkeydown=e=>{
+   const k=e.key;
+   if(!['ArrowLeft','ArrowRight','Home','End'].includes(k))return;
+   const n=k==='Home'?0:k==='End'?2:(i+(k==='ArrowLeft'?-1:1)+3)%3;
+   e.preventDefault();tab(n);tabs[n].focus();
+  };
+ });
+ const fields=[
+  ['glass','玻璃不透明度',55,100,'%'],['blur','背景模糊',0,40,' px'],['warm','暖色浓度',0,24,'%'],
+  ['round','输入框圆角',14,34,' px'],['light','边缘光强度',0,120,'%'],['speed','动画速度',60,150,'%']
+ ];
+ const presets=[['轻透',[69,31,3,28,76,100]],['均衡',[86,22,6,25,90,100]],['暖纸',[98,8,16,20,52,85]]];
+ const effects=[
+  ['ultra','Astra Ultra','金色棱光斜切，输入框收紧圆角','prism'],
+  ['persistent','Astra 持续','梅紫双环交织，输入框更圆润','ring'],
+  ['warning','完全访问警示','赤红边框、扫描光和两侧警示灯','warn']
+ ];
+ const reading=[
+  ['focus','沉浸阅读','滚动或输入时淡化侧栏和顶栏'],
+  ['timeline','时间轴与目录','快速跳转到提问和回复小节'],
+  ['marker','侧栏选中指示条','跟随会话移动，悬停显示长标题'],
+  ['fold','长代码折叠按钮','手动展开或收起长代码块'],
+  ['watch','窗口自动修复','为新窗口和刷新后的窗口加载琥珀'],
+  ['classic','使用 5.0 外观','保存后切换，暂停特效和阅读增强']
+ ];
+ const defaults={};
+ fields.forEach(([k],i)=>defaults[k]=presets[1][1][i]);
+ for(const [k] of effects.concat(reading))defaults[k]=+(k!=='classic');
+ const normal=m=>Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,Number.isInteger(m?.[k])?m[k]:v]));
+ let original=normal(initial),draft={...original},selected=0,waiting=null,timeout=0,previewFrame=0,restoreMode=false,prevFocus=null;
+ const sendPreview=sheet.amberSet,release=sheet.amberRelease;
+ const presetsBar=dom('div',pages[0],{class:'presets'});
+ const choose=presets.map(([name,vals],i)=>{
+  const b=btn(presetsBar,'preset','',{'data-index':i});
+  dom('span',b,{class:'sample'});dom('span',b,{},name);svg(b,'check');
+  b.onclick=()=>{fields.forEach(([k],j)=>draft[k]=vals[j]);changed()};return b;
+ });
+ const controls=dom('div',pages[0],{class:'card'});
+ const ranges=fields.map(([k,name,lo,hi,unit])=>{
+  const row=dom('div',controls,{class:'field'});
+  dom('label',row,{for:'field-'+k},name);
+  const range=dom('input',row,{id:'field-'+k,type:'range',min:lo,max:hi,step:1,'aria-label':name});
+  const out=btn(row,'field-value','',{'aria-controls':range.id,'data-reset':k});
+  out.onclick=()=>{
+   if(waiting||draft[k]===original[k])return;
+   draft[k]=original[k];changed();
+   range.focus({preventScroll:true});
+   status.textContent=name+'已还原为 '+original[k]+unit;
+  };
+  range.oninput=()=>{draft[k]=Number(range.value);changed()};
+  return {range,out,k,name,unit,lo,hi};
+ });
+ const toggles=new Map();
+ for(const [page,items] of [[pages[1],effects],[pages[2],reading]]){
+  const block=dom('div',page,{class:'card '+(page===pages[1]?'modes':'reading')});
+  for(const [key,title,hint,icon] of items){
+   const row=btn(block,'option','',{role:'switch','aria-checked':'false','data-key':key,'aria-labelledby':key+'-name','aria-describedby':key+'-hint'});
+   if(icon)svg(dom('span',row,{class:'tile'}),icon);
+   const label=dom('span',row,{class:'copy'});
+   dom('strong',label,{id:key+'-name'},title);
+   dom('small',label,{id:key+'-hint'},hint);
+   dom('span',row,{class:'switch','aria-hidden':'true'});
+   row.onclick=()=>{draft[key]=1-draft[key];changed()};
+   toggles.set(key,row);
+  }
+ }
+ const legend=dom('p',pages[1],{class:'hint'},'仅调节视觉效果。完全访问警示可叠加在任一档位上。');
+ const notes=dom('div',panel,{class:'notes'});
+ const status=dom('span',notes,{role:'status','aria-live':'polite'});
+ const follow=btn(notes,'follow','跟随客户端',{title:'恢复使用客户端自身的明暗设置'});
+ const repair=btn(notes,'repair','立即修复');
+ const demo=btn(notes,'demo','',{'aria-haspopup':'dialog'});svg(demo,'play');dom('span',demo,{},'全屏试播');
+ const actions=dom('footer',panel);
+ const restore=btn(actions,'restore','');svg(restore,'undo');dom('span',restore,{},'恢复原版');
+ const undo=btn(actions,'undo','撤销'),save=btn(actions,'save','保存设置');
+ const ask=dom('section',panel,{class:'ask',hidden:''});
+ const prompt=dom('div',ask,{class:'prompt'});svg(prompt,'undo');dom('h3',prompt,{},'恢复安装前的外观？');
+ dom('p',ask,{},'将移除所有窗口的琥珀效果，恢复原先的浅色和深色配色。已保存的琥珀参数会保留。');
+ dom('p',ask,{},'完全退出客户端后，从原图标打开即可结束本次本地调试。');
+ const answer=dom('div',ask,{class:'answer'});
+ const cancel=btn(answer,'cancel','取消'),confirm=btn(answer,'confirm','确认恢复');
+ const error=dom('div',ask,{class:'error',role:'status'});
+ // This override changes the renderer's palette selector only. The client's
+ // own preference stays intact, including changes that arrive while pinned.
+ const html=document.documentElement;
+ const palette=['','light','dark'];
+ let choice=0,queuedLight=null,clientTheme=html.getAttribute('data-theme');
+ let activeIris=null,irisHost=null,irisTimer=0,revision=0,disposed=false,fallback=null;
+ const reduced=matchMedia('(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active)');
+ function darkNow(){
+  return choice?choice===2:!!frame.closest('[data-theme=dark],[data-color-scheme=dark],.dark');
+ }
+ function showChoice(){
+  const isDark=darkNow();
+  dayNight.setAttribute('aria-checked',isDark);
+  dayNight.title=isDark?'切换至白天模式':'切换至夜间模式';
+  follow.hidden=selected!==0||!choice;
+ }
+ function reflectLight(){
+  if(disposed)return;
+  if(lightObserver.takeRecords().length)clientTheme=html.getAttribute('data-theme');
+  const target=palette[choice]||clientTheme;
+  if(html.getAttribute('data-theme')!==target){
+   lightObserver.disconnect();
+   if(target===null)html.removeAttribute('data-theme');
+   else html.setAttribute('data-theme',target);
+   watchLight();
+  }
+  if(choice)html.dataset.amScheme=palette[choice];
+  else html.removeAttribute('data-am-scheme');
+  root.toggleAttribute('data-dark',darkNow());
+  showChoice();
+ }
+ const lightObserver=new MutationObserver(()=>{
+  clientTheme=html.getAttribute('data-theme');
+  if(choice)reflectLight();else showChoice();
+ });
+ function watchLight(){lightObserver.observe(html,{attributes:true,attributeFilter:['data-theme']})}
+ function stopIris(){
+  ++revision;
+  clearTimeout(irisTimer);irisTimer=0;
+  activeIris?.skipTransition();activeIris=null;
+  irisHost?.removeAttribute('data-am-iris-host');irisHost=null;
+  fallback?.cancel();fallback=null;
+  html.removeAttribute('data-am-iris');
+  for(const name of ['--am-iris-x','--am-iris-y','--am-iris-size'])html.style.removeProperty(name);
+ }
+ // A scoped snapshot of a zoomed element can apply its zoom a second time.
+ // Use only an unscaled, viewport-sized layer outside the panel. Never
+ // resize, clone or change the app's own zoom to make a snapshot fit.
+ function revealSurface(){
+  for(let el=frame;el&&el!==document.body&&el!==html;el=el.parentElement){
+   if(typeof el.startViewTransition!=='function'||el.activeViewTransition||el.contains(root))continue;
+   const box=el.getBoundingClientRect();
+   if(Math.abs(box.x)>1||Math.abs(box.y)>1||Math.abs(box.width-innerWidth)>1.5||Math.abs(box.height-innerHeight)>1.5)continue;
+   const style=getComputedStyle(el);
+   if(style.display==='contents'||style.transform!=='none'||Number(style.zoom)!==1||
+      Math.abs((el.currentCSSZoom??1)-1)>.0001||
+      Math.abs(box.width-el.offsetWidth)>1||Math.abs(box.height-el.offsetHeight)>1)continue;
+   return el;
+  }
+  return null;
+ }
+ function finishLight(){
+  reflectLight();
+  if(waiting||restoreMode||panel.hidden)return;
+  const title=choice===0?'已跟随客户端':choice===1?'白天模式':'夜间模式';
+  status.textContent=isDirty()?title+'，其他调整待保存':title;
+ }
+ function cancelForResize(){
+  if(!activeIris)return;
+  stopIris();finishLight();
+ }
+ window.addEventListener('resize',cancelForResize,{signal:events.signal});
+ document.addEventListener('visibilitychange',cancelForResize,{signal:events.signal});
+ function changeLight(next,animate){
+  if(disposed||![0,1,2].includes(next))return;
+  const before=darkNow();
+  stopIris();
+  const id=revision;
+  choice=next;
+  const changed=before!==(choice?choice===2:clientTheme==='dark');
+  if(!animate||!changed||reduced.matches||html.dataset.reducedMotion==='true'||document.hidden||html.dataset.contrast==='high'){
+   finishLight();return;
+  }
+  const b=dayNight.getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2;
+  const distance=Math.hypot(Math.max(innerWidth-cx,cx),Math.max(innerHeight-cy,cy))+4;
+  let applied=false;
+  const commit=()=>{if(!applied&&!disposed&&id===revision){finishLight();applied=true}};
+  const surface=!document.activeViewTransition&&revealSurface();
+  if(surface){
+   status.textContent='正在切换明暗…';
+   irisHost=surface;irisHost.setAttribute('data-am-iris-host','');
+   html.style.setProperty('--am-iris-x',cx+'px');html.style.setProperty('--am-iris-y',cy+'px');
+   html.style.setProperty('--am-iris-size',Math.ceil(distance)+'px');
+   html.dataset.amIris=before?'dawn':'dusk';
+   try{
+    const vt=activeIris=surface.startViewTransition(commit);
+    vt.ready.catch(()=>{});
+    const finish=()=>{if(id===revision){commit();activeIris=null;stopIris()}};
+    irisTimer=setTimeout(cancelForResize,1550);
+    vt.finished.then(finish,finish);return;
+   }catch{stopIris()}
+  }
+  finishLight();
+  fallback=panel.animate([{opacity:.84},{opacity:1}],{duration:200,easing:'ease-out'});
+ }
+ function selectLight(e,mode){
+  if(!e.isTrusted||waiting||restoreMode||panel.hidden||standalone||exitStage)return;
+  queuedLight=mode;changeLight(mode,true);
+  if(mode===0)dayNight.focus({preventScroll:true});
+ }
+ dayNight.onclick=e=>selectLight(e,darkNow()?1:2);
+ follow.onclick=e=>selectLight(e,0);
+ sheet.amberLighting=mode=>{
+  if(queuedLight===null&&mode!==choice)changeLight(mode,false);
+ };
+ sheet.amberLightError=()=>{status.textContent='明暗设置保存失败，请检查主题目录'};
+ const isDirty=()=>Object.keys(defaults).some(k=>draft[k]!==original[k]);
+ function tab(i){
+  selected=i;
+  tabs.forEach((t,n)=>{t.tabIndex=n===i?0:-1;t.setAttribute('aria-selected',n===i);pages[n].hidden=n!==i});
+  body.scrollTop=0;panel.scrollTop=0;repair.hidden=i!==2;demo.hidden=i!==1||!sheet.amberStage;showChoice();
+ }
+ function paint(msg){
+  for(const {range,out,k,name,unit,lo,hi} of ranges){
+   const value=draft[k]+unit,reset='还原'+name+'至 '+original[k]+unit;
+   const disabled=draft[k]===original[k];
+   if(out.textContent===value&&out.disabled===disabled&&out.title===(disabled?'':reset))continue;
+   range.value=draft[k];out.textContent=value;range.setAttribute('aria-valuetext',value);
+   out.disabled=disabled;
+   out.title=disabled?'':reset;
+   out.setAttribute('aria-label',disabled?name+' '+value:reset);
+   range.style.setProperty('--fill',((draft[k]-lo)/(hi-lo)*100).toFixed(2)+'%');
+  }
+  choose.forEach((b,i)=>b.setAttribute('aria-pressed',fields.every(([k],j)=>draft[k]===presets[i][1][j])));
+  for(const [key,row] of toggles){
+   row.setAttribute('aria-checked',!!draft[key]);
+   row.disabled=!!draft.classic&&!['classic','watch'].includes(key);
+  }
+  legend.textContent=draft.classic?'5.0 外观下，三项特效暂停。':'特效不改变模型或实际权限。完全访问警示可以与档位特效叠加。';
+  const changed=isDirty();
+  undo.disabled=!changed||!!waiting;save.disabled=!changed||!!waiting;
+  repair.disabled=!!waiting||changed;restore.disabled=!!waiting;
+  demo.disabled=!!waiting;
+  dayNight.disabled=restoreMode||!!waiting;follow.disabled=!!waiting;
+  repair.title=changed?'请先保存或撤销更改':'重新加载当前主题';
+  body.inert=!!waiting;bar.inert=!!waiting;
+  status.textContent=msg||(draft.classic!==original.classic?'切换版本将在保存后生效':changed?'正在预览，关闭将撤销未保存的更改':original.classic?'当前为 5.0 外观':choice===2?'夜间模式':choice===1?'白天模式':'调整时实时预览');
+  status.toggleAttribute('data-changed',changed);
+  x.disabled=!!waiting;cancel.disabled=confirm.disabled=!!waiting;
+ }
+ function changed(){
+  paint();
+  if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;sendPreview(draft)});
+ }
+ function question(show){
+  restoreMode=show;ask.hidden=!show;
+  dayNight.disabled=show;
+  for(const n of [bar,body,actions,notes])n.hidden=show;
+  error.textContent='';
+  (show?cancel:restore).focus({preventScroll:true});
+ }
+ function close(back=true){
+  if(waiting||panel.hidden)return;
+  cancelAnimationFrame(previewFrame);previewFrame=0;
+  if(isDirty())sendPreview(original);
+  draft={...original};panel.hidden=true;trigger.setAttribute('aria-expanded','false');
+  if(restoreMode)question(false);
+  if(back)(prevFocus?.isConnected&&prevFocus!==document.body&&prevFocus!==root?prevFocus:trigger).focus({preventScroll:true});
+  prevFocus=null;
+ }
+ function open(){
+  prevFocus=document.activeElement;
+  position();if(root.inert||trigger.hidden)return;
+  paint();panel.hidden=false;tab(selected);trigger.setAttribute('aria-expanded','true');
+  tabs[selected].focus({preventScroll:true});
+ }
+ trigger.onclick=()=>panel.hidden?open():close();
+ x.onclick=()=>close();
+ undo.onclick=()=>{draft={...original};changed();paint('已撤销本次调整')};
+ restore.onclick=()=>question(true);
+ cancel.onclick=()=>question(false);
+ function request(e,action){
+  if(!e.isTrusted||waiting||panel.hidden||restoreMode!==(action==='restore'))return;
+  cancelAnimationFrame(previewFrame);previewFrame=0;
+  waiting={action,settings:action==='save'?{...draft}:undefined};
+  paint(action==='save'?'正在保存设置…':'正在重新加载主题…');
+  if(restoreMode)error.textContent='正在恢复原版…';
+  timeout=setTimeout(()=>ack(false,'连接超时，请从备用控制中心修复主题'),9000);
+ }
+ save.onclick=e=>request(e,'save');confirm.onclick=e=>request(e,'restore');repair.onclick=e=>request(e,'repair');
+ function ack(ok,msg){
+  if(!waiting)return;
+  clearTimeout(timeout);
+  const action=waiting.action;
+  waiting=null;
+  if(ok&&action==='save'){original={...draft};sendPreview(original)}
+  if(!ok&&restoreMode)error.textContent=msg||'恢复失败，原有设置已保留。';
+  paint(ok?'设置已保存':msg||'操作失败，请重试');
+ }
+ sheet.amberPoll=()=>{
+  if(queuedLight!==null&&waiting?.action!=='restore'){
+   const mode=queuedLight;queuedLight=null;return {action:'lighting',mode};
+  }
+  if(waiting&&!waiting.sent){waiting.sent=true;return {action:waiting.action,settings:waiting.settings}}
+  return panel.hidden?'ok':'panel';
+ };
+ sheet.amberAck=ack;
+ sheet.amberSet=values=>{
+  if(waiting)return true;
+  const next=normal(values);
+  if(!isDirty()&&Object.keys(defaults).every(k=>original[k]===next[k]))return true;
+  original=next;draft={...original};paint();
+  return sendPreview(original);
+ };
+ let exitStage=null;
+ function openStage(){
+  if(!sheet.amberStage||exitStage||waiting)return;
+  const stage=dom('dialog',sh,{class:'stage','aria-label':'琥珀全屏试播'});
+  stage.toggleAttribute('data-offline',standalone);
+  const mark='/* Model light and permission warning';
+  const offset=sheet.textContent.indexOf(mark);
+  if(offset<0){stage.remove();return}
+  const art=sheet.textContent.slice(offset).replaceAll('html:not([data-reduced-motion=true])',':host(:not([data-still]))').replaceAll('html body ',':host ');
+  dom('style',stage,{},art);
+  const player=sheet.amberStage(stage);
+  const head=dom('div',stage,{class:'stage-head'});
+  gem(head);dom('strong',head,{},'琥珀 · 全屏试播');
+  const night=btn(head,'night','',{'aria-label':'切换试播明暗',title:'切换试播明暗'});
+  const done=btn(head,'back','退出试播');svg(done,'close');done.hidden=standalone;
+  const scene=dom('div',stage,{class:'scene'});
+  const announce=dom('div',scene,{class:'announce','aria-live':'polite'});
+  const symbol=dom('span',announce,{class:'symbol'});
+  const title=dom('h1',announce);
+  const detail=dom('p',announce);
+  const sample=dom('div',scene,{'data-composer-placement':'sample',class:'sample-place','aria-hidden':'true'});
+  const outer=dom('div',sample,{class:'sample-shell'});
+  const inner=dom('div',outer,{'data-composer-surface-variant':'default',class:'surface'});
+  const pin=dom('span',outer,{'data-am-emblem':''});
+  dom('span',inner,{class:'guide'},'输入框预览');
+  const baseline=dom('div',inner,{class:'baseline'});
+  const badge=dom('span',baseline,{class:'sim-alert'});svg(badge,'warn');dom('span',badge,{},'完全访问警示');
+  const tier=dom('span',baseline,{class:'tier'});
+  const controls=dom('div',scene,{class:'stage-controls'});
+  const selector=dom('div',controls,{class:'segments',role:'group','aria-label':'预览档位'});
+  const choices=[['','普通','spark','琥珀','柔和的象牙白与陶土暖光'],['ultra','Ultra','prism','Astra Ultra','金色棱光斜切，圆角收紧'],['persistent','持续','ring','Astra 持续','双环交织，梅紫色微光沿边缘流动']];
+  let mode='',red=false,dark=root.hasAttribute('data-dark');
+  const options=choices.map(([k,name,icon])=>{
+   const b=btn(selector,'choice','',{'data-mode':k||'normal'});
+   svg(b,icon);dom('span',b,{},name);b.onclick=()=>select(k,red,k===mode);return b;
+  });
+  const alert=btn(controls,'red','');svg(alert,'warn');dom('span',alert,{},'完全访问警示');
+  const replay=btn(controls,'replay','',{'aria-label':'重播切换动画',title:'重播切换动画'});svg(replay,'undo');
+  const info=dom('p',scene,{class:'stage-notice'},'仅预览外观，不会切换模型或更改权限');
+  function lighting(){
+   stage.dataset.theme=dark?'dark':'light';night.replaceChildren();svg(night,dark?'sun':'moon');
+   night.setAttribute('aria-pressed',dark);
+  }
+  function select(k,on,restart=false){
+   mode=k;red=on;
+   const item=choices.find(t=>t[0]===mode);
+   for(const [i,b] of options.entries())b.setAttribute('aria-pressed',choices[i][0]===mode);
+   stage.dataset.mode=k||'normal';stage.toggleAttribute('data-red',on);alert.setAttribute('aria-pressed',on);
+   symbol.replaceChildren();svg(symbol,on&&!k?'warn':item[2]);
+   title.textContent=on&&!k?'完全访问警示':item[3];
+   detail.textContent=on?'警戒框就位，红色扫描光穿过窗口':item[4];
+   pin.textContent=k==='ultra'?'◆  ULTRA':'∞  持续';
+   if(k)outer.dataset.amAstra=k;else delete outer.dataset.amAstra;
+   tier.textContent=k==='ultra'?'Astra Ultra':k?'Astra Persistent':'普通档';
+   badge.hidden=!on;replay.disabled=!on&&!k;
+   info.textContent=root.hasAttribute('data-still')||matchMedia('(prefers-reduced-motion:reduce)').matches?'已减少动态效果 · 仅预览外观':'仅预览外观，不会切换模型或更改权限';
+   player.set(k,on,restart);
+  }
+  night.onclick=()=>{dark=!dark;lighting()};
+  replay.onclick=()=>select(mode,red,true);
+  alert.onclick=()=>select(mode,!red);
+  exitStage=()=>{
+   if(!stage.isConnected)return;
+   player.dispose();if(stage.open)stage.close();stage.remove();exitStage=null;
+   if(!standalone&&!panel.hidden)demo.focus({preventScroll:true});
+  };
+  done.onclick=exitStage;
+  stage.oncancel=e=>{e.preventDefault();if(!standalone)exitStage()};
+  stage.addEventListener('keydown',e=>{
+   e.stopPropagation();
+   if(e.key==='Escape'){e.preventDefault();if(!standalone)exitStage()}
+  });
+  lighting();stage.showModal();select('persistent',false);
+  options[2].focus({preventScroll:true});
+ }
+ demo.onclick=openStage;
+ sh.addEventListener('keydown',e=>{
+  if(panel.hidden)return;
+  e.stopPropagation();
+  if(e.key==='Escape'){
+   e.preventDefault();if(!waiting)restoreMode?question(false):close();return;
+  }
+  if(e.key==='Tab'){
+   const a=all('#center :is(button:not(:disabled),input)').filter(n=>n.getClientRects().length&&n.tabIndex>=0&&!n.closest('[inert]'));
+   const i=a.indexOf(sh.activeElement);
+   if(a.length&&(i<0||(e.shiftKey?i===0:i===a.length-1))){
+    e.preventDefault();a[e.shiftKey?a.length-1:0].focus();
+   }
+  }
+ });
+ document.addEventListener('pointerdown',e=>{if(!root.inert&&!panel.hidden&&!e.composedPath().includes(root))close(false)},{capture:true,signal:events.signal});
+ const preview='[data-image-preview-toolbar],[data-image-preview-navigation],[data-image-preview-composer],[data-image-viewer-canvas],dialog[open],[aria-modal=true],[role=dialog]';
+ const bands='[data-app-shell-titlebar],[data-app-shell-header-toolbar],[data-app-shell-titlebar-strip],[data-app-shell-tab-row],[data-app-shell-overlay-controls],[data-viewer-header-overflow-row],[role=toolbar],[role=menubar]';
+ const nativeControls='button,a,input,select,summary,[role=button],[role=tab],[role=menuitem],[role=heading],[tabindex],[data-app-shell-control-edge],[data-viewer-header-overflow-trigger]';
+ const overlay=navigator.windowControlsOverlay;
+ const observed=new Set();
+ let pending=0;
+ function schedule(){if(!pending&&!disposed)pending=requestAnimationFrame(()=>{pending=0;position()})}
+ const size=new ResizeObserver(schedule);
+ function position(){
+  root.toggleAttribute('data-dark',darkNow());showChoice();
+  root.toggleAttribute('data-still',document.documentElement.dataset.reducedMotion==='true');
+  root.toggleAttribute('data-danger',frame.dataset.amAlert==='full');
+  if(standalone||disposed)return;
+  const width=Math.min(innerWidth,document.documentElement.clientWidth||innerWidth);
+  const visible=r=>r.width&&r.height&&r.bottom>0&&r.right>0&&r.left<width&&r.top<innerHeight;
+  const targets=new Set([frame]);
+  const blocked=!!document.fullscreenElement||[...document.querySelectorAll(preview)].some(el=>{
+   targets.add(el);
+   // The viewer can fade its controls out or use a display:contents wrapper.
+   return visible(el.getBoundingClientRect())||[...el.querySelectorAll('button,canvas,img')].some(b=>visible(b.getBoundingClientRect()));
+  });
+  if(root.inert!==blocked)root.inert=blocked;
+  root.toggleAttribute('data-am-suspended',blocked);
+  if(root.style.display!==(blocked?'none':''))root.style.display=blocked?'none':'';
+  const menu=frame.querySelector('[role=menubar]');
+  const m=menu?.getBoundingClientRect();
+  const occupied=[];
+  if(!blocked){
+   const rows=new Set(document.querySelectorAll(bands));
+   if(menu)rows.add(menu.parentElement);
+   for(const row of rows){
+    targets.add(row);
+    const bounds=row.getBoundingClientRect();
+    if(bounds.top>120)continue;
+    for(const el of row.querySelectorAll(nativeControls))targets.add(el);
+   }
+   for(const el of targets){
+    const r=el.getBoundingClientRect();
+    if(el!==frame&&el.matches(nativeControls)&&visible(r))occupied.push(r);
+   }
+  }
+  for(const el of observed)if(!targets.has(el)){size.unobserve(el);observed.delete(el)}
+  for(const el of targets)if(!observed.has(el)){observed.add(el);size.observe(el)}
+  if(blocked)return;
+  function gap(left,right,top,w){
+   if(top<0||top+28>innerHeight)return;
+   let edge=Math.floor(right);
+   for(const r of occupied.filter(r=>r.top<top+30&&r.bottom>top-2).sort((a,b)=>b.right-a.right)){
+    if(edge>r.left-7&&edge-w<r.right+7)edge=Math.floor(r.left-7);
+   }
+   if(edge-w<left)return;
+   // Also check portal controls that aren't children of a known title bar.
+   for(let x=edge-w;x<=edge;x+=5)for(const y of [top+2,top+14,top+26]){
+    if(document.elementsFromPoint(x,y).some(el=>el!==root&&el.closest(nativeControls)&&!el.closest(nativeControls).contains(frame)))return;
+   }
+   return {edge,top};
+  }
+  let slot,small=false;
+  if(m&&visible(m)&&m.height>=14&&m.top<50){
+   const end=overlay?.visible?Math.min(width-148,overlay.getTitlebarAreaRect().right-10):width-152;
+   const top=Math.max(3,Math.round(m.top+m.height/2-14));
+   slot=gap(m.right+8,end,top,96);
+   if(!slot){small=true;slot=gap(m.right+8,end,top,30)}
+  }
+  if(!slot){
+   const b=frame.querySelector('[data-app-shell-header-toolbar]')?.getBoundingClientRect();
+   small=true;
+   if(b&&visible(b)&&b.top<100&&b.height>=28&&b.height<85)
+    slot=gap(Math.max(6,b.left+6),Math.min(width,b.right)-10,Math.round(b.top+b.height/2-14),30);
+  }
+  if(trigger.hidden!==!slot)trigger.hidden=!slot;
+  if(!slot)return;
+  root.toggleAttribute('data-small',small);
+  trigger.style.right=innerWidth-slot.edge+'px';trigger.style.top=slot.top+'px';
+  root.style.setProperty('--panel-top',Math.max(40,slot.top+36)+'px');
+  const actual=trigger.getBoundingClientRect();
+  if(actual.width>(small?31:96)||actual.right>slot.edge+1||actual.left<0)trigger.hidden=true;
+ }
+ const layout=new MutationObserver(records=>{
+  for(const {target,addedNodes,removedNodes,type} of records){
+   if(target===root||target.id?.startsWith('amber-'))continue;
+   if(target===frame||observed.has(target)||target.closest(bands+','+preview))return schedule();
+   if(type==='childList'&&[...addedNodes,...removedNodes].some(n=>n.nodeType===1&&(n.matches(preview+','+bands)||n.querySelector(preview+','+bands))))return schedule();
+   if(target.parentElement===document.body||target.matches('dialog,[aria-modal],[popover]')||type==='childList'&&target===document.body)return schedule();
+  }
+ });
+ layout.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style','hidden','open','aria-hidden','aria-modal','inert','data-state','data-image-preview-toolbar','data-image-viewer-canvas']});
+ for(const [obj,name] of [[window,'resize'],[document,'fullscreenchange'],[window.visualViewport,'resize'],[overlay,'geometrychange']])
+  obj?.addEventListener(name,schedule,{signal:events.signal});
+ const observer=new MutationObserver(position);
+ for(const n of [document.documentElement,document.body,frame])observer.observe(n,{attributes:true,attributeFilter:['class','data-reduced-motion','data-color-scheme','data-theme','data-am-alert']});
+
+ document.body.append(root);watchLight();changeLight(initialLight,false);position();tab(0);paint();
+ if(standalone){trigger.hidden=true;openStage()}
+ root.amberOwner=sheet;
+ sheet.amberRelease=()=>{
+  exitStage?.();
+  stopIris();choice=0;reflectLight();lightObserver.disconnect();disposed=true;
+  delete sheet.amberLighting;delete sheet.amberLightError;
+  clearTimeout(timeout);cancelAnimationFrame(previewFrame);events.abort();observer.disconnect();size.disconnect();layout.disconnect();cancelAnimationFrame(pending);
+  delete sheet.amberPoll;delete sheet.amberAck;delete root.amberOwner;root.remove();release();
+ };
+ return !!style.sheet?.cssRules.length;
+}
+
+installAmber("@property --am-x {\n syntax:\"<percentage>\";\n inherits:false;\n initial-value:50%;\n}\n/* Amber 4. The frame is the only painted backdrop. No overlay across the drag area. */\n@media (forced-colors:none) and (prefers-reduced-transparency:no-preference) {\n :root {\n  --am-paper:#faf8f3;\n  --am-base:rgba(250,249,246,.81);\n  --am-white:rgba(255,255,255,.96);\n  --am-peach:rgba(235,150,102,.25);\n  --am-sand:rgba(191,157,125,.24);\n  --am-stroke:rgba(96,68,53,.14);\n  --am-shadow:rgba(83,54,35,.16);\n  --am-row:rgba(255,255,255,.70);\n  --am-hover:rgba(255,255,255,.51);\n  --am-spark:rgba(255,255,255,.43);\n  --am-copper:#b45736;\n  --am-hot:#893c22;\n  --am-ink:#574b43;\n  --am-focus:rgba(183,84,43,.36);\n  --am-rim:rgba(247,179,137,.20);\n }\n :is(html.dark,body.dark,[data-theme=\"dark\"],[data-color-scheme=\"dark\"]) {\n  --am-paper:#24211f;\n  --am-base:rgba(39,36,35,.9);\n  --am-white:rgba(255,247,235,.23);\n  --am-peach:rgba(198,113,74,.21);\n  --am-sand:rgba(177,133,96,.15);\n  --am-stroke:rgba(255,240,219,.12);\n  --am-shadow:rgba(0,0,0,.36);\n  --am-row:rgba(255,245,229,.115);\n  --am-hover:rgba(255,238,213,.08);\n  --am-spark:rgba(255,242,218,.075);\n  --am-copper:#efa47e;\n  --am-hot:#ffc19c;\n  --am-ink:#e4dace;\n  --am-focus:rgba(255,165,111,.35);\n  --am-rim:rgba(246,155,95,.12);\n }\n html body [data-app-shell-frame] {\n  --color-surface:var(--am-paper)!important;\n  --app-shell-sidebar-docked-background:transparent!important;\n  --am-sky:radial-gradient(ellipse clamp(335px,38vw,550px) 60% at 0 0,var(--am-peach),transparent 96%),\n    radial-gradient(ellipse clamp(300px,38vw,530px) 64% at min(27vw,370px) 84%,var(--am-sand),transparent),\n    radial-gradient(ellipse 38% 180px at 98% -6%,var(--am-sand),transparent),\n    radial-gradient(ellipse 26% 185px at 101% 102%,var(--am-peach),transparent),\n    linear-gradient(117deg,var(--am-hover),transparent 45%);\n  background:var(--am-sky),var(--am-base)!important;\n }\n html body [data-app-shell-frame] [data-sidebar-navigation-root][data-sidebar-flat] {\n  background:transparent!important;\n  backdrop-filter:none!important;\n  box-shadow:none!important;\n }\n [data-app-shell-floating-left-panel] {\n  background:linear-gradient(150deg,var(--am-peach),transparent 45%,var(--am-sand)),var(--am-base)!important;\n  backdrop-filter:blur(var(--am-blur,28px)) saturate(132%)!important;\n }\n [data-app-shell-frame] > :has(>[role=\"menubar\"]) {\n  background:transparent!important;\n  border-color:transparent!important;\n  box-shadow:none!important;\n }\n /* This selector leaves the Windows caption controls and menu hit boxes alone. */\n [data-app-shell-frame] > :has(>[role=\"menubar\"]) button:not(:disabled,[aria-disabled=true],[data-disabled]) {\n  color:var(--am-ink)!important;\n  border-radius:9px!important;\n }\n [data-app-shell-frame] > :has(>[role=\"menubar\"]) button[role=menuitem] {\n  font-weight:500;\n  border-radius:8px!important;\n }\n :is([data-app-shell-frame] > :has(>[role=\"menubar\"]),[data-app-shell-header-toolbar]) button:not(:disabled,[aria-disabled=true],[data-disabled]):is(:hover,:focus-visible,[data-state=open],[aria-expanded=true]),\n [data-sidebar-navigation-root] nav button[data-variant=ghost]:not(:disabled,[data-disabled]):hover {\n  color:var(--am-hot)!important;\n  background:radial-gradient(ellipse 46px 28px at var(--am-x,50%) 0%,var(--am-spark),transparent),var(--am-hover)!important;\n  box-shadow:inset 0 1px var(--am-white),0 0 0 .6px var(--am-stroke),0 4px 10px -4px var(--am-shadow)!important;\n }\n [data-app-shell-frame] [role=menubar] button:is([data-state=open],[aria-expanded=true]) {\n  box-shadow:inset 0 -2px var(--am-copper),0 2px 8px -2px var(--am-shadow)!important;\n }\n [data-sidebar-navigation-root] nav :is([data-sidebar-cycle-item],button:not([data-variant])):not([disabled],[aria-disabled=true]):is(:hover,:focus-visible) {\n  background:radial-gradient(ellipse 95px 46px at var(--am-x,40%) 0%,var(--am-spark),transparent),var(--am-hover)!important;\n  color:var(--am-hot)!important;\n  box-shadow:inset 0 1px var(--am-white),0 0 0 .5px var(--am-stroke),0 3px 7px -5px var(--am-shadow)!important;\n  border-radius:11px!important;\n }\n html body [data-sidebar-navigation-root] [data-sidebar-active-conversation] [data-sidebar-cycle-item] {\n  background:linear-gradient(105deg,var(--am-peach),transparent 51%),var(--am-row)!important;\n  box-shadow:inset 0 1px var(--am-white),inset 3px 0 var(--am-copper),0 0 0 .5px var(--am-stroke),0 5px 11px -4px var(--am-shadow)!important;\n  border-radius:11px!important;\n  backdrop-filter:blur(14px) saturate(135%)!important;\n }\n html body [data-sidebar-navigation-root] [data-sidebar-active-conversation] [data-sidebar-cycle-item]:hover {\n  background:radial-gradient(ellipse 95px 42px at var(--am-x,50%) 0%,var(--am-spark),transparent),linear-gradient(105deg,var(--am-peach),transparent 58%),var(--am-row)!important;\n  box-shadow:inset 0 1px var(--am-white),inset 3px 0 var(--am-copper),0 0 0 .75px var(--am-focus),0 6px 12px -4px var(--am-shadow)!important;\n }\n [data-composer-surface-variant=\"default\"] button:not(:disabled,[aria-disabled=true],[data-disabled]):hover {\n  box-shadow:inset 0 0 0 1px var(--am-focus),0 3px 9px -3px var(--am-shadow)!important;\n }\n}\n\n/* Response actions only. Leave links, text selection and code controls native. */\n@media (forced-colors:none) and (prefers-reduced-transparency:no-preference) {\n [data-final-response] > [data-markdown-copy] > [data-markdown-copy] > button[data-state]:enabled:is(:hover,:focus-visible,[data-state=open]) {\n  background:linear-gradient(130deg,var(--am-row),var(--am-peach))!important;\n  color:var(--am-hot)!important;\n  box-shadow:inset 0 1px var(--am-white),0 0 0 .5px var(--am-stroke),0 3px 7px -3px var(--am-shadow)!important;\n  border-radius:8px!important;\n }\n}\n\n/* Fixed hit areas. No translate, scale, spring or animated outlines. */\n@media (forced-colors:none) and (prefers-reduced-transparency:no-preference) {\n html body :is([data-app-shell-frame] > :has(>[role=\"menubar\"]),[data-app-shell-header-toolbar],[data-composer-surface-variant=\"default\"],[data-sidebar-navigation-root] nav) button:not(:disabled,[aria-disabled=true],[data-disabled]):active,\n html body [data-sidebar-navigation-root] nav [data-sidebar-cycle-item]:active,\n html body [data-final-response] > [data-markdown-copy] > [data-markdown-copy] > button[data-state]:enabled:active {\n  background-color:var(--am-peach)!important;\n  box-shadow:inset 0 0 0 1px var(--am-stroke)!important;\n }\n}\n@media (forced-colors:none) and (prefers-reduced-motion:no-preference) and (prefers-reduced-transparency:no-preference) {\n html:not([data-reduced-motion=true]) {\n  & :is([data-app-shell-frame] > :has(>[role=\"menubar\"]),[data-app-shell-header-toolbar],[data-composer-surface-variant=\"default\"],[data-sidebar-navigation-root] nav) button:not(:disabled,[aria-disabled=true],[data-disabled]),\n  & [data-sidebar-navigation-root] nav [data-sidebar-cycle-item],\n  & [data-final-response] > [data-markdown-copy] > [data-markdown-copy] > button[data-state]:enabled {\n   transition:background-color calc(140ms * var(--am-speed,1)) ease-out,box-shadow calc(150ms * var(--am-speed,1)) ease-out,color calc(130ms * var(--am-speed,1)) ease-out,--am-x calc(100ms * var(--am-speed,1)) ease-out!important;\n  }\n  & [data-composer-surface-variant=\"default\"] {\n   transition:box-shadow calc(180ms * var(--am-speed,1)) ease-out,outline-color calc(160ms * var(--am-speed,1)) ease-out!important;\n  }\n }\n}\n\n/* Amber 4.3: use the same radius for the clipped surface and its fixed title band. */\n@media (forced-colors:none) {\n html body [data-app-shell-frame] main[data-app-shell-main-surface=\"default\"] {\n  border-radius:14px!important;\n  clip-path:inset(0 round 14px)!important;\n  box-shadow:inset -.5px 0 var(--am-stroke,transparent),inset 0 -.5px var(--am-stroke,transparent)!important;\n }\n html body [data-app-shell-frame] header[data-app-shell-titlebar] {\n  border-top-left-radius:14px!important;\n  border-top-right-radius:14px!important;\n }\n}\n\n/* Travel around a long pill, with a shorter segment at each rounded end. */\n@property --am-orbit-x {syntax:\"<percentage>\";inherits:false;initial-value:20%}\n@property --am-orbit-y {syntax:\"<percentage>\";inherits:false;initial-value:0%}\n@property --am-px {syntax:\"<percentage>\";inherits:true;initial-value:50%}\n@property --am-py {syntax:\"<percentage>\";inherits:true;initial-value:0%}\n@property --am-near {syntax:\"<number>\";inherits:true;initial-value:0}\n@keyframes amber-perimeter {\n 0%,100% {--am-orbit-x:3%;--am-orbit-y:0%}\n 41.5% {--am-orbit-x:97%;--am-orbit-y:0%}\n 42.6% {--am-orbit-x:99.2%;--am-orbit-y:6%}\n 43.6% {--am-orbit-x:100%;--am-orbit-y:22%}\n 47.9% {--am-orbit-x:100%;--am-orbit-y:78%}\n 49% {--am-orbit-x:99.2%;--am-orbit-y:94%}\n 50% {--am-orbit-x:97%;--am-orbit-y:100%}\n 91.5% {--am-orbit-x:3%;--am-orbit-y:100%}\n 92.6% {--am-orbit-x:.8%;--am-orbit-y:94%}\n 93.6% {--am-orbit-x:0%;--am-orbit-y:78%}\n 97.9% {--am-orbit-x:0%;--am-orbit-y:22%}\n 99% {--am-orbit-x:.8%;--am-orbit-y:6%}\n}\n@media (forced-colors:none) and (prefers-reduced-transparency:no-preference) {\n :root {\n  --am-coat:rgba(255,253,249,.88);\n  --am-gold:#e88349;\n  --am-honey:#d6a259;\n  --am-champagne:#ffe1a6;\n  --am-wash:rgba(238,173,126,.17);\n  --am-glass-linen:rgba(228,199,154,.14);\n  --am-trace:rgba(173,122,91,.28);\n  --am-ambient:rgba(180,127,93,.052);\n }\n :is(html.dark,body.dark,[data-theme=\"dark\"],[data-color-scheme=\"dark\"]) {\n  --am-coat:rgba(43,40,39,.94);\n  --am-gold:#f1a16e;\n  --am-honey:#edc282;\n  --am-champagne:#ffe6c6;\n  --am-wash:rgba(229,136,84,.11);\n  --am-glass-linen:rgba(217,175,111,.075);\n  --am-trace:rgba(240,202,170,.24);\n  --am-ambient:rgba(203,149,105,.05);\n }\n html body [data-composer-surface-variant=\"default\"] {\n  --am-depth:0 9px 23px -10px var(--am-shadow);\n  background:radial-gradient(ellipse 50% 12px at 45% top,var(--am-white),transparent),\n   radial-gradient(ellipse 48% 140% at 5% 125%,var(--am-glass-linen),transparent),\n   radial-gradient(ellipse 45% 140% at 97% 122%,var(--am-wash),transparent),\n   linear-gradient(145deg,var(--am-row),transparent 47%),var(--am-coat)!important;\n  backdrop-filter:blur(var(--am-blur,22px)) saturate(136%)!important;\n  border-radius:var(--am-round,25px)!important;\n  box-shadow:inset 0 1.5px 1px var(--am-white),inset 1px 0 2px var(--am-white),inset 0 -1.5px 2px var(--am-white),inset 0 -3px 7px var(--am-wash),0 0 0 .65px var(--am-stroke),var(--am-depth),0 2px 5px -3px var(--am-shadow)!important;\n }\n html body [data-composer-surface-variant=\"default\"]:focus-within {\n  --am-depth:0 10px 26px -10px var(--am-shadow);\n  outline:1px solid var(--am-rim)!important;\n  outline-offset:0;\n }\n /* The wrapper is outside the scrolling editor. Its two decorative layers\n    never take pointer input, reserve space, or travel with the draft. */\n [data-composer-placement] div:has(> [data-composer-surface-variant=\"default\"]) {\n  isolation:isolate;\n  --am-rail:linear-gradient(112deg,var(--am-trace),var(--am-white) 30%,var(--am-trace) 65%,var(--am-white) 90%,var(--am-trace));\n  --am-playing:0;\n  --am-flare:.38;\n  --am-line:1px;\n  --am-under:var(--am-ambient);\n  &:focus-within {\n   --am-rail:linear-gradient(115deg,var(--am-focus),var(--am-trace) 28%,var(--am-white) 48%,var(--am-trace) 65%,var(--am-focus));\n   --am-flare:.43;\n  }\n  &::before,&::after {\n   content:\"\";\n   position:absolute;\n   border-radius:calc(var(--am-round,25px) + var(--am-line));\n   pointer-events:none;\n   box-sizing:border-box;\n   background:\n     radial-gradient(ellipse var(--am-span,90px) var(--am-reach,22px) at var(--am-px) var(--am-py),\n      rgb(from var(--am-champagne) r g b / var(--am-near)) 0%,\n      rgb(from var(--am-gold) r g b / calc(.98 * var(--am-near))) 32%,\n      transparent 100%),\n     var(--am-rail);\n  }\n  &::before {\n   z-index:-1;\n   inset:-2.5px;\n   --am-rail:linear-gradient(var(--am-under),var(--am-under));\n   opacity:var(--am-flare);\n   filter:blur(7px);\n  }\n  &::after {\n   z-index:1;\n   inset:calc(0px - var(--am-line));\n   padding:var(--am-line);\n   mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);\n   mask-composite:exclude;\n  }\n  &:has(> [data-composer-surface-variant=\"default\"] button:is([aria-label=\"停止\"],[aria-label=\"停止生成\"],[aria-label=\"停止回复\"],[aria-label=\"Stop\" i],[aria-label=\"Stop generating\" i],[aria-label=\"Stop responding\" i],[data-testid=\"stop-button\"]):not([data-dictation-button],[aria-hidden=\"true\"],[hidden])) {\n   --am-playing:1;\n   --am-line:1.5px;\n   --am-flare:.54;\n   --am-under:var(--am-wash);\n   --am-rail:linear-gradient(115deg,var(--am-focus),var(--am-peach) 33%,var(--am-sand) 67%,var(--am-focus));\n   &::before,&::after {\n    /* The orbit replaces the lens, even if the pointer hasn't moved. */\n    --am-near:0;\n    background:\n     radial-gradient(ellipse 154px 37% at var(--am-orbit-x) var(--am-orbit-y),\n      var(--am-champagne) 0%,var(--am-gold) 24%,var(--am-honey) 47%,transparent 100%),\n     var(--am-rail);\n    animation:amber-perimeter calc(var(--am-duration,9.6s) * var(--am-speed,1)) linear infinite;\n   }\n  }\n }\n html[data-reduced-motion=true] [data-composer-placement] div:has(> [data-composer-surface-variant=\"default\"]) { &::before,&::after {animation:none!important} }\n}\n@media (prefers-reduced-motion:reduce) {\n [data-composer-placement] div:has(> [data-composer-surface-variant=\"default\"]) {\n  &::before,&::after {animation:none!important}\n }\n}\n@media (prefers-reduced-motion:no-preference) and (forced-colors:none) and (prefers-reduced-transparency:no-preference) {\n html:not([data-reduced-motion=true]) [data-composer-placement] div:has(> [data-composer-surface-variant=\"default\"]) {\n  /* Position updates once per frame with no sweep across the editor. */\n  &::before {transition:opacity calc(.13s * var(--am-speed,1)) ease-out}\n }\n}\n\n\n\n\n/* Amber 4.2 — inner surfaces are opaque and still. Keep positioning, content\n   clipping, pointer events, application keyboard handling and warning colors. */\n@media (forced-colors:none) {\n :root {\n  --am-pop:#fffdf9;\n  --am-note:#faf6ef;\n  --am-seam:rgba(93,62,31,.13);\n  --am-seam-strong:rgba(93,62,31,.21);\n  --am-key:#f5f1eb;\n  --am-subtle:#725f52;\n  --am-strong:#342820;\n  --am-pick:#f7e9dc;\n  --am-on:#f4e1d2;\n  --am-tag:#8b4025;\n  --am-track:#eae0d5;\n  --am-bar:#bb794a;\n  --am-low:#b04b26;\n  --am-float:0 0 0 .65px var(--am-seam-strong),0 2px 5px rgba(65,39,16,.045),0 13px 31px -10px rgba(68,42,20,.23);\n  --am-large:0 0 0 .75px var(--am-seam),0 4px 12px rgba(57,34,15,.06),0 22px 54px -16px rgba(57,34,15,.28);\n  --am-tip:#392f28;\n  --am-tip-text:#fff9f1;\n  --am-tip-muted:#ebd8c5;\n }\n :is(html.dark,body.dark,[data-theme=\"dark\"],[data-color-scheme=\"dark\"]) {\n  --am-pop:#332e2a;\n  --am-note:#302a26;\n  --am-seam:rgba(255,234,213,.13);\n  --am-seam-strong:rgba(255,234,212,.21);\n  --am-key:#403934;\n  --am-subtle:#d3c0af;\n  --am-strong:#fbf2e8;\n  --am-pick:#4d3c32;\n  --am-on:#574034;\n  --am-tag:#ffb98c;\n  --am-track:#53463e;\n  --am-bar:#e1a16d;\n  --am-low:#ff9167;\n  --am-float:0 0 0 .7px var(--am-seam-strong),0 2px 4px #0002,0 15px 36px -10px #0009;\n  --am-large:0 0 0 .75px var(--am-seam-strong),0 20px 60px -10px #000a;\n  --am-tip:#f3e9da;\n  --am-tip-text:#30251e;\n  --am-tip-muted:#694f3b;\n }\n /* Shell menus, submenus, native popovers, context menus and dropdowns. */\n html body :is(\n  .bg-codex-application-menu,\n  [data-radix-menu-content],\n  [role=menu]:is([data-state],[data-anchor-positioning],[data-side],[popover],[class*=\"compactRows-\"]),\n  [data-slot=popover-content],\n  [role=listbox]:is([data-side],[data-anchor-positioning],[popover],[data-radix-menu-content]),\n  [role=dialog][data-side]:has([data-menu-row-content]),\n  [data-radix-popper-content-wrapper] > [role=listbox],\n  [class*=\"suggestionMenu-\"][role=listbox]\n ) {\n  --color-background-secondary-ghost-hover:var(--am-pick);\n  --color-codex-application-menu-selection:var(--am-pick);\n  --color-surface-elevated-secondary:var(--am-pop);\n  --app-menu-separator-inset:8px;\n  --app-menu-separator-gutter:5px;\n  background:var(--am-pop)!important;\n  border-radius:13px!important;\n  border-color:var(--am-seam)!important;\n  box-shadow:var(--am-float)!important;\n  backdrop-filter:none!important;\n  scrollbar-color:var(--am-seam-strong) transparent;\n  scrollbar-width:thin;\n }\n /* No resizing of popover anchors or positioning wrappers. */\n html body .bg-codex-application-menu {\n  padding-block:6px!important;\n  color:var(--am-strong)!important;\n  & > :is([role=menuitem],[role=menuitemcheckbox],[role=menuitemradio]) {\n   margin-inline:5px!important;\n   padding-inline:10px!important;\n   min-height:29px;\n   border-radius:8px!important;\n  }\n  & > [role=separator] {\n   margin:5px 13px!important;\n   background:var(--am-seam)!important;\n  }\n  & [role=menuitem] > span.ms-2.shrink-0:last-child:not(:first-child) {\n   font:500 11px/1.45 \"Segoe UI Variable\",\"Segoe UI\",sans-serif!important;\n   font-variant-numeric:tabular-nums!important;\n   letter-spacing:.01em;\n   white-space:nowrap;\n   padding:1px 5px;\n   color:var(--am-subtle)!important;\n   background:var(--am-key);\n   border-radius:5px;\n   box-shadow:inset 0 0 0 .65px var(--am-seam),inset 0 -1px var(--am-seam);\n  }\n  & [role=menuitem]:is([data-disabled],[aria-disabled=true],:disabled) {opacity:.55!important}\n }\n /* Change only fills and outlines. Retain native disabled, error and danger text. */\n html body :is([role=menu],[data-radix-menu-content],[data-slot=popover-content],[role=listbox]:is([data-side],[data-radix-menu-content],[class*=\"OptionsList-\"],[popover],[data-anchor-positioning]),[cmdk-root],.bg-codex-application-menu) {\n  & :is([role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[cmdk-item],[class*=\"itemInteractive-\"]):not([aria-disabled=true],[data-disabled]:not([data-disabled=false]),:disabled,[data-am-balance],[data-model-picker-power-slider],[data-model-picker-power-slider] *,[data-reasoning-slider],[role=slider]) {\n   border-radius:8px!important;\n   &:is([aria-checked=true],[aria-selected=true],[aria-current=true],[data-state=checked],[data-selected=true]) {\n    background-color:var(--am-on)!important;\n    box-shadow:inset 2px 0 var(--am-copper,#b45736)!important;\n   }\n   &:is(:hover,:focus-visible,[data-highlighted],[data-state=open],[aria-expanded=true]):not([class*=\"danger\"],[class*=\"destructive\"],[class*=\"warning\"],[data-variant=destructive],[data-variant=danger],[data-color=danger],[data-color=warning]) {\n    background-color:var(--am-pick)!important;\n   }\n   &:focus-visible {outline:1px solid var(--am-copper,#b45736)!important;outline-offset:-1px!important}\n  }\n  & :is([role=separator],hr,[cmdk-separator]):not([aria-orientation=vertical]) {\n   background-color:var(--am-seam)!important;border-color:var(--am-seam)!important;\n  }\n  & :is([data-menu-section-label],[data-slot=popover-title],[cmdk-group-heading]) {\n   color:var(--am-subtle)!important;\n   font-weight:600;\n  }\n  & :is([role=searchbox],input[type=search],[cmdk-input]):not(:disabled) {\n   caret-color:var(--am-copper);\n  }\n }\n /* Quota readouts: emphasize the live numeric values; the track is decorative. */\n html:root body [role=menu][data-am-usage] {\n  --color-surface-elevated-secondary:var(--am-note);\n  --app-menu-title-padding:7px 10px;\n  background:var(--am-note)!important;\n  border-radius:16px!important;\n  box-shadow:var(--am-large)!important;\n  & :is([class*=\"structuredTitle-\"],[data-menu-section-label]) {\n   color:var(--am-subtle)!important;\n   font-weight:550!important;\n   line-height:1.5;\n  }\n  & [data-am-balance] {\n   position:relative;\n   color:var(--am-strong)!important;\n   background:transparent!important;\n   opacity:1!important;\n   padding-inline:10px!important;\n   border-radius:0!important;\n  }\n  & [data-am-value] {\n   font-weight:600!important;\n   font-variant-numeric:tabular-nums;\n   color:var(--am-strong)!important;\n  }\n  & [data-am-balance=percent] {\n   padding-block:6px 12px!important;\n   margin-bottom:3px;\n  }\n  & [data-am-balance=percent]::after {\n   content:\"\";position:absolute;inset-inline:10px;bottom:4px;height:3px;\n   pointer-events:none;border-radius:2px;\n   background:linear-gradient(to right,var(--am-amount,var(--am-bar)) 0 var(--am-share),var(--am-track) var(--am-share) 100%);\n  }\n  & [data-am-low] {\n   --am-amount:var(--am-low);\n   & [data-am-value] {color:var(--am-low)!important}\n  }\n  & [data-am-manage] {\n   background-color:var(--am-pick)!important;\n   color:var(--am-tag)!important;\n   font-weight:600!important;\n   border-radius:9px!important;\n  }\n  & [data-am-manage]:is(:hover,:focus-visible,[data-highlighted]) {background-color:var(--am-on)!important}\n }\n /* Tooltips are inverse, smaller than menus. Never restyle hidden ARIA text. */\n html body :is(div[role=tooltip]:not([hidden],[aria-hidden=true],.sr-only),[data-side][class*=\"Tooltip-\"]:not([data-interactive=true],[hidden]),[data-slot=tooltip-content]:not([hidden])) {\n  --color-text:var(--am-tip-text);\n  --color-text-secondary:var(--am-tip-muted);\n  --color-text-tertiary:var(--am-tip-muted);\n  --color-surface-elevated-secondary:var(--am-tip);\n  background:var(--am-tip)!important;\n  color:var(--am-tip-text)!important;\n  border-radius:8px!important;\n  border-color:transparent!important;\n  box-shadow:0 3px 12px #25150824!important;\n  & :is(kbd,[class*=\"Shortcut-\"]) {color:var(--am-tip-muted)!important}\n }\n /* Compact confirmations, modal sheets, nested command/search actions. */\n html body :is([role=alertdialog],[role=dialog][aria-modal=true][data-state],[role=dialog][class*=\"Modal-\"],[role=dialog].rounded-form-dialog):not([data-slot=popover-content],[data-side],[class*=\"fullscreen\" i],[class*=\"h-screen\"],[class*=\"onboarding\" i],[class*=\"checkout\" i],[class*=\"mediaDetail\" i]) {\n  background-color:var(--am-pop)!important;\n  border-color:var(--am-seam)!important;\n  border-radius:18px!important;\n  box-shadow:var(--am-large)!important;\n  & :is([data-slot=dialog-title],[data-slot=alert-dialog-title]) {\n   font-weight:650;letter-spacing:-.01em;\n  }\n }\n html body :is([role=dialog],[role=menu],[data-slot=popover-content]) [cmdk-root] {\n  --cmdk-item-highlight:var(--am-pick);\n  caret-color:var(--am-copper);\n }\n}\n@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {\n html:not([data-reduced-motion=true]) body :is([role=menu],[role=listbox][data-side],[cmdk-root],[data-slot=popover-content])\n :is([role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[cmdk-item]):not([data-disabled],[aria-disabled=true]) {\n  transition:background-color calc(.11s * var(--am-speed,1)) ease-out,box-shadow calc(.12s * var(--am-speed,1)) ease-out!important;\n }\n}\n\n\n/* Contextual search, command lists and informational toasts. Keep semantic\n   colors for warnings/errors; don't target the screen-reader live regions. */\n@media (forced-colors:none) {\n html body :is([cmdk-dialog],[role=dialog][data-state]:has([cmdk-root]),[role=dialog][data-state]:has([data-command-menu-opening-input])) {\n  background:var(--am-pop)!important;\n  border-radius:17px!important;\n  box-shadow:var(--am-large)!important;\n }\n html body :is([cmdk-root],[data-slot=popover-content],[role=menu]) :is([cmdk-input],[data-command-menu-opening-input],input[role=combobox],input[type=search]) {\n  caret-color:var(--am-tag);\n  accent-color:var(--am-tag);\n }\n html body [cmdk-root] :is([cmdk-item],[role=option]) kbd,\n html body [role=menu] [data-menu-row-content] kbd {\n  color:var(--am-subtle)!important;\n  background:var(--am-key)!important;\n  box-shadow:inset 0 0 0 .5px var(--am-seam-strong);\n  border-radius:5px!important;\n  font-variant-numeric:tabular-nums;\n }\n html body [data-radix-popper-content-wrapper] > [data-side]:is([role=dialog],[role=listbox]):not([data-tooltip-keyboard-navigation],[data-am-usage]),\n html body [role=dialog][data-tooltip-keyboard-navigation][data-side] {\n  border-radius:14px!important;\n  box-shadow:var(--am-float)!important;\n  background:var(--am-pop)!important;\n  border-color:var(--am-seam)!important;\n }\n html body [data-sonner-toast] :is([class*=\"statusSurface-\"],[class*=\"redesignedSurface-\"]) {\n  border-radius:12px!important;\n  box-shadow:var(--am-float)!important;\n }\n html body [data-sonner-toast]:is([data-type=normal],[data-type=default],[data-type=info]) [class*=\"statusSurface-\"]:not([role=alert]) {\n  background:var(--am-note)!important;\n }\n html body :is([role=menu],[role=listbox][data-side],[data-slot=popover-content]) {\n  --menu-background-color:var(--am-pop);\n  --menu-backdrop-filter:none;\n  --app-menu-item-radius:8px;\n }\n html body [role=menu][data-am-usage] {--menu-background-color:var(--am-note)}\n}\n\n/* Desktop model picker and settings selects use an additional inner surface. */\n@media (forced-colors:none) {\n html body :is([class*=\"ModelPickerDropdownContent-\"],[class*=\"MenuList-\"]:has([class*=\"OptionsList-\"]),[class*=\"MenuList-\"][role=menu],[class*=\"Popover-\"][data-side]):not([data-am-usage]) {\n  --menu-radius:13px;\n  --menu-item-radius:8px;\n  --menu-background-color:var(--am-pop);\n  --model-picker-background:var(--am-pop);\n  --menu-box-shadow:var(--am-float);\n  --menu-backdrop-filter:none;\n  --select-list-scale:1;\n  border-radius:13px!important;\n  background:var(--am-pop)!important;\n  box-shadow:var(--am-float)!important;\n  backdrop-filter:none!important;\n }\n html body :is([class*=\"ModelPickerDropdownContent-\"],[role=menu]) [class*=\"Menu-\"][data-transitions-ready] {\n  --model-picker-highlight-color:var(--am-tag);\n  --color-text-persistent:var(--am-tag);\n  --color-text-chat-accent-purple:var(--am-tag);\n }\n html body [class*=\"ModelPickerDropdownContent-\"] :is([class*=\"ViewToggleEffortLabel-\"],[class*=\"FittedEffortLabel-\"]):is([data-accent=true],[data-maximum=true],[data-merged-highlight=true],[data-orbit=true]):not([data-power-disabled=true]) {\n  color:var(--am-tag)!important;\n }\n html body [class*=\"MenuList-\"] [class*=\"OptionsList-\"] [class*=\"Option-\"] {\n  --menu-item-background-color:var(--am-pick);\n  --scale:1;\n  &[data-selected]:not([data-selected=false],[aria-disabled=true],[data-disabled]) {color:var(--am-tag)}\n }\n html body [role=menu] [class*=\"MenuItem-\"]:not([data-color=danger],[data-disabled],[aria-disabled=true]) {\n  --menu-item-background-color:var(--am-pick);\n }\n html body [data-side][class*=\"Tooltip-\"]:not([data-interactive=true]) {\n  --tooltip-text-color:var(--am-tip-text);\n  --tooltip-background-color:var(--am-tip);\n  --color-text-tooltip-secondary:var(--am-tip-muted);\n }\n}\n\n/* Amber 4.3. Keep the app's positioning wrappers, focus management and\n   exit lifecycle intact. None of these transitions moves a hit target. */\n@media (forced-colors:none) {\n html body [class*=\"Menu-\"]:is([data-entering],[data-entering-active],[data-exiting],[data-exiting-active]) [class*=\"MenuList-\"]:not([data-stacked]) {\n  --select-list-scale:1;\n  transform:none!important;\n }\n}\n@media (forced-colors:none) and (prefers-reduced-motion:no-preference) and (prefers-reduced-transparency:no-preference) {\n html:not([data-reduced-motion=true]) {\n  --am-settle:cubic-bezier(.22,.62,.31,1);\n\n  /* An existing conversation keeps its opacity while new text streams in. */\n  & main[data-app-shell-main-surface] [data-thread-user-message-navigation-content] {\n   transition:opacity calc(155ms * var(--am-speed,1)) var(--am-settle);\n   @starting-style {opacity:.81}\n  }\n  & :is([role=dialog],main[data-app-shell-main-surface]) [role=tabpanel][data-state=active]:not([hidden],[aria-hidden=true]) {\n   transition:opacity calc(135ms * var(--am-speed,1)) var(--am-settle);\n   @starting-style {opacity:.80}\n  }\n  & body :is([role=dialog],main[data-app-shell-main-surface]) [role=tablist] [role=tab]:not(:disabled,[aria-disabled=true]) {\n   transition:background-color calc(125ms * var(--am-speed,1)) var(--am-settle),color calc(105ms * var(--am-speed,1)) ease-out,box-shadow calc(125ms * var(--am-speed,1)) var(--am-settle);\n  }\n  & body [data-sidebar-navigation-root] nav [data-sidebar-cycle-item] {\n   transition:background-color calc(130ms * var(--am-speed,1)) var(--am-settle),box-shadow calc(155ms * var(--am-speed,1)) var(--am-settle),color calc(105ms * var(--am-speed,1)) ease-out,--am-x calc(100ms * var(--am-speed,1)) ease-out!important;\n  }\n  /* Plain Radix and desktop menus mount in their final position. No missing\n     click targets even if a second menu opens before the first settles. */\n  & body :is(.bg-codex-application-menu,[role=menu][data-anchor-positioning=native],[role=menu][data-radix-menu-content],[data-slot=popover-content],[role=alertdialog],[role=dialog][aria-modal=true][data-state=open]):not([class*=\"MenuList-\"],[data-state=closed],[data-instant],[aria-hidden=true],[hidden]) {\n   transition:opacity calc(115ms * var(--am-speed,1)) var(--am-settle);\n   @starting-style {opacity:.63}\n  }\n  /* For dropdowns with their own lifecycle, let the original component\n     choose opacity, without running a second entrance effect. */\n  & body [class*=\"Menu-\"]:is([data-entering-active],[data-exiting-active]) [class*=\"MenuList-\"]:not([data-stacked]) {\n   transition:opacity calc(125ms * var(--am-speed,1)) var(--am-settle)!important;\n  }\n  & body [class*=\"Menu-\"][data-exiting-active] [class*=\"MenuList-\"]:not([data-stacked]) {\n   transition:opacity calc(90ms * var(--am-speed,1)) ease-out!important;\n  }\n  & body [class*=\"Popover-\"][data-side]:not([data-instant]) {\n   transition:opacity calc(120ms * var(--am-speed,1)) var(--am-settle)!important;\n  }\n  & body :is([class*=\"OptionsList-\"] [role=option],[role=menu] [class*=\"MenuItem-\"])::before {\n   transition:background-color calc(100ms * var(--am-speed,1)) ease-out,opacity calc(100ms * var(--am-speed,1)) ease-out!important;\n  }\n }\n}\n@media (prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce) {\n html body [class*=\"Menu-\"]:is([data-entering-active],[data-exiting-active]) [class*=\"MenuList-\"]:not([data-stacked]) {\n  transition-duration:0s!important;\n }\n}\nhtml[data-reduced-motion=true] body [class*=\"Menu-\"]:is([data-entering-active],[data-exiting-active]) [class*=\"MenuList-\"]:not([data-stacked]) {\n transition-duration:0s!important;\n}\n\n/* Amber 5.0 — reading, navigation and utility views */\n@media (forced-colors:none) {\n :root {\n  --am-page:#faf8f3;\n  --am-letter:#f4e9dd;\n  --am-glaze:#fffaf2;\n  --am-tint:#f5e1c6;\n  --am-edge:rgba(139,86,48,.16);\n  --am-hint:#8b6248;\n  --am-paper-shadow:0 2px 5px -3px #6f3c1828;\n }\n :is(html.dark,body.dark,[data-theme=dark],[data-color-scheme=dark]) {\n  --am-page:#26221f;\n  --am-letter:#44362e;\n  --am-glaze:#322c28;\n  --am-tint:#6c4229;\n  --am-edge:rgba(245,209,172,.15);\n  --am-hint:#e5b58f;\n  --am-paper-shadow:0 2px 6px -3px #0005;\n }\n html body [data-app-shell-frame] {\n  --am-paper:color-mix(in srgb,var(--am-page),var(--am-tint) var(--am-warm,6%));\n  --color-surface:var(--am-paper)!important;\n }\n html body [data-thread-user-message-navigation-content] [data-user-message-bubble][data-user-message-has-prompt]:not([data-user-message-has-prompt=false]) {\n  background:color-mix(in srgb,var(--am-letter) 89%,var(--am-page))!important;\n  box-shadow:inset 0 0 0 1px var(--am-edge),inset 0 1.5px var(--am-spark,transparent),var(--am-paper-shadow)!important;\n  border-radius:clamp(12px,calc(var(--am-round,25px) - 5px),22px)!important;\n  overflow-wrap:anywhere;\n }\n html body [data-final-response] [data-markdown-text-style] {\n  & :is(p,li,blockquote)[data-markdown-han-text], & > p, & [data-markdown-list-item-content] {\n   line-height:1.73;\n   text-autospace:normal;\n   line-break:strict;\n   text-wrap:pretty;\n  }\n  & :is(p,li)[data-markdown-han-text] {\n   font-family:\"Segoe UI Variable Text\",\"Segoe UI\",\"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;\n  }\n  & > p + p {margin-block-start:.78em}\n  & :is(h1,h2,h3,h4) {line-height:1.42;text-wrap:balance}\n  & hr {border-color:var(--am-seam)!important;opacity:.9}\n  & blockquote {\n   border-inline-start:3px solid var(--am-bar)!important;\n   border-radius:0 10px 10px 0;\n   padding:.55em .95em;\n   background-color:color-mix(in srgb,var(--am-letter) 52%,transparent);\n  }\n  & :is(p,li,td) code:not(pre *,[data-code-block] *,[contenteditable] *) {\n   color:var(--am-tag);background:var(--am-key);\n   box-shadow:inset 0 0 0 .65px var(--am-edge);border-radius:5px;\n  }\n  & :is([data-code-block],[class*=\"CodeBlock-\"]):not(pre,code,[data-code-block] *,[data-code-block-preview-pane]) {\n   border-radius:12px!important;\n   box-shadow:inset 0 0 0 1px var(--am-edge),var(--am-paper-shadow);\n   border-color:var(--am-edge)!important;\n  }\n  & :is(table,[data-markdown-table]) :is(td,th) {border-color:var(--am-seam)!important}\n  & :is(table,[data-markdown-table]) th {background-color:var(--am-key)!important;color:var(--am-strong);font-weight:600}\n  & table tbody tr:hover > td {background-color:color-mix(in srgb,var(--am-pick) 46%,transparent)}\n }\n html body [data-sidebar-navigation-root] {\n  & [data-app-action-sidebar-section-toggle] {border-radius:7px}\n  & [data-app-action-sidebar-section-toggle]:is(:hover,:focus-visible) {color:var(--am-tag)!important;background-color:var(--am-pick)}\n  & .h-toolbar:has(button[data-block][class*=\"data-profile-label\"]) {\n   box-shadow:inset 0 1px var(--am-seam);\n   background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--am-glaze) 52%,transparent));\n   & button[data-state]:not(:disabled):is(:hover,:focus-visible,[data-state=open]) {\n    background-color:var(--am-pick)!important;color:var(--am-tag)!important;\n    box-shadow:inset 0 0 0 .65px var(--am-edge);\n   }\n\n  }\n }\n html body :is([data-composer-attachment-pill],[data-composer-attachments] [data-attachment-id],[data-user-message-bubble] [data-attachment-id]):not([data-composer-attachment-pill] *,[data-highlighted=true],[aria-selected=true]) {\n  border-radius:12px!important;border-color:var(--am-edge)!important;\n  box-shadow:inset 0 0 0 .75px var(--am-edge),var(--am-paper-shadow);\n  background-color:var(--am-glaze);\n }\n html body [data-composer-attachments] [data-attachment-thumbnail-state] {border-radius:9px}\n /* Header and subnavigation stay native. Scope this to the inner view. */\n html body [data-settings-panel] {\n  --color-border-subtle:var(--am-seam);\n  & :is(h2,h3) {color:var(--am-strong);font-weight:600}\n  & :is(input[type=text],input[type=search],textarea):not([aria-invalid=true],:disabled) {\n   caret-color:var(--am-tag);\n   &:focus-visible {outline-color:var(--am-bar)}\n  }\n  & :is(hr,[role=separator]) {border-color:var(--am-seam)}\n  & :is([role=group],section,div.border):is(.rounded-xl,.rounded-2xl,.rounded-lg):not([data-color],[role=alert]) {\n   border-color:var(--am-seam);background-color:var(--am-pop);\n  }\n }\n html body [data-settings-nav-scroll-container] :is(a,button,[role=tab]):is([aria-current=page],[aria-selected=true],[data-state=active]) {\n  background:var(--am-pick)!important;color:var(--am-tag)!important;box-shadow:inset 2px 0 var(--am-bar);border-radius:9px;\n }\n html body :is([data-plugin-impression-id][role=group],[data-library-card],[data-home-suggestion-id]):not([aria-selected=true],[data-selected=true],[aria-disabled=true],:disabled,[role=menuitem]) {\n  border-color:var(--am-edge);\n  border-radius:13px;\n  &:not([data-library-card]) {background-color:color-mix(in srgb,var(--am-pop) 78%,transparent);box-shadow:inset 0 0 0 .75px var(--am-seam)}\n  &:is(:hover,:focus-within) {box-shadow:inset 0 0 0 1px var(--am-bar),var(--am-paper-shadow)}\n }\n html body :is([data-library-date-heading],[data-space-home-label]) {color:var(--am-hint);font-weight:600}\n html body [data-library-item]:not([aria-selected=true],[data-selected=true]):hover {background-color:var(--am-pick)}\n html body [data-home-feed-viewport] {\n  background-image:radial-gradient(ellipse 55% 45% at 50% 48%,color-mix(in srgb,var(--am-letter) 45%,transparent),transparent);\n }\n html body [data-settings-search-root] {--color-surface-elevated:var(--am-pop);--color-border:var(--am-edge)}\n html body [data-composer-placement] div:has(> [data-composer-surface-variant=default]) {\n  &::after {opacity:min(1,var(--am-intensity,1))}\n  &::before {opacity:calc(var(--am-flare) * var(--am-intensity,1))}\n }\n}\n@media (hover:hover) and (pointer:fine) and (forced-colors:none) {\n html body [data-final-response] > [data-markdown-copy] > [data-markdown-copy]:has(> button[data-state]) {--actions-opacity:1!important;opacity:.62!important}\n html body [data-final-response]:is(:hover,:focus-within,:has(button[data-state=open])) > [data-markdown-copy] > [data-markdown-copy]:has(> button[data-state]) {--actions-opacity:1!important;opacity:1!important}\n html body :is([data-app-action-sidebar-scroll],[data-settings-nav-scroll-container],[data-app-action-timeline-scroll],[data-space-tree-scroll]){\n  scrollbar-color:transparent transparent;\n  &:is(:hover,:focus-within,[data-am-scroll]) {scrollbar-color:var(--am-seam-strong) transparent}\n }\n}\n@media (forced-colors:none) and (prefers-reduced-motion:no-preference) {\n html:not([data-reduced-motion=true]) body {\n  & :is([data-settings-nav-scroll-container],[data-app-action-sidebar-scroll],[data-app-action-timeline-scroll],[data-space-tree-scroll]) {transition:scrollbar-color calc(210ms * var(--am-speed,1)) ease-out}\n  & :is([data-home-suggestion-id],[data-library-card],[data-plugin-impression-id][role=group],[data-app-action-sidebar-section-toggle]) {\n   transition:box-shadow calc(140ms * var(--am-speed,1)) ease-out,background-color calc(130ms * var(--am-speed,1)) ease-out,color calc(120ms * var(--am-speed,1)) ease-out;\n  }\n  & [data-final-response] > [data-markdown-copy] > [data-markdown-copy]:has(> button[data-state]) {transition:opacity calc(135ms * var(--am-speed,1)) ease-out!important}\n  & [data-app-action-sidebar-section] > div > [data-sidebar-archive-motion] + div {\n   transition:opacity calc(130ms * var(--am-speed,1)) ease-out;\n   @starting-style {opacity:.58}\n  }\n  & [data-app-action-sidebar-section][data-app-action-sidebar-section-collapsed=true] > div > [data-sidebar-archive-motion] + div {opacity:0}\n  & [data-settings-panel],[data-home-below-composer] {\n   transition:opacity calc(145ms * var(--am-speed,1)) ease-out;\n   @starting-style {opacity:.85}\n  }\n  & [data-composer-placement] div:has(> [data-composer-surface-variant=default]) {\n   &::before {transition:opacity calc(310ms * var(--am-speed,1)) ease-out,filter calc(310ms * var(--am-speed,1)) ease-out}\n   &::after {transition:opacity calc(230ms * var(--am-speed,1)) ease-out}\n   &[data-am-begin]::before {opacity:calc(.72 * var(--am-intensity,1))}\n   &[data-am-end]::before {filter:blur(10px);opacity:calc(.22 * var(--am-intensity,1))}\n  }\n }\n}\n@media (forced-colors:none) and (prefers-reduced-transparency:no-preference) {\n html body [data-app-shell-frame][data-am-inactive] {\n  --am-spark:transparent;\n  --am-ambient:transparent;\n  --am-intensity:calc(var(--am-level,1) * .82);\n }\n html body [data-app-shell-frame] {\n  --am-base:color-mix(in srgb,var(--am-paper) var(--am-glass,82%),transparent);\n  --am-coat:color-mix(in srgb,var(--am-glaze) var(--am-glass,82%),transparent);\n }\n}\n@media (forced-colors:none) and (prefers-reduced-motion:no-preference) {\n html:not([data-reduced-motion=true]) body [data-sidebar-navigation-root] [data-sidebar-active-conversation] [data-sidebar-cycle-item] {\n  @starting-style {box-shadow:inset 0 0 transparent,inset 0 0 transparent,0 0 transparent,0 0 transparent!important}\n }\n}\n\n/* Amber 5.4. The editor and its hit targets are not moved or dimmed. */\n@media screen and (forced-colors:none){\n html body [data-app-shell-frame][data-am-reading] :is([data-sidebar-navigation-root] nav,[data-app-shell-header-toolbar],[role=menubar]):not(:hover,:focus-within,:has([data-state=open],[aria-haspopup][aria-expanded=true])){\n  opacity:.79;\n }\n html body [data-app-shell-frame][data-am-reading=writing] [data-composer-surface-variant=default]:focus-within{\n  outline-color:var(--am-focus)!important;\n }\n html body #amber-selection-glide{\n  position:fixed;width:3px;border-radius:4px;background:var(--am-copper,var(--am-tag));\n  pointer-events:none;z-index:11;\n }\n html body [data-app-shell-frame][data-am-glide] [data-sidebar-navigation-root] [data-sidebar-active-conversation] [data-sidebar-cycle-item]{\n  box-shadow:inset 0 1px var(--am-white),0 0 0 .5px var(--am-stroke),0 5px 11px -4px var(--am-shadow)!important;\n }\n html body [data-settings-search-root] :is(input[type=search],input[role=combobox]){caret-color:var(--am-tag)}\n html body [data-settings-panel] :is([role=switch],[role=checkbox])[aria-checked=true]:not([aria-invalid=true],:disabled,[aria-disabled=true]){accent-color:var(--am-bar)}\n html body [data-library-card] [data-library-item-title]{text-wrap:pretty}\n html body [data-plugin-impression-id][role=group]:focus-within{outline-color:var(--am-bar)}\n html body [data-thread-user-message-navigation-rail-list] [data-scrub-target=true]{color:var(--am-tag)}\n}\n@media screen and (prefers-reduced-motion:no-preference) and (forced-colors:none){\n html:not([data-reduced-motion=true]) body [data-app-shell-frame] :is([data-sidebar-navigation-root] nav,[data-app-shell-header-toolbar],[role=menubar]){\n  transition:opacity calc(185ms * var(--am-speed,1)) ease-out;\n }\n}\n@media screen{\n [data-final-response] [data-code-block] [data-am-folded]:not(:focus-within){max-height:9.5em!important;overflow:hidden!important;mask-image:linear-gradient(black 66%,transparent)}\n}\n@media (forced-colors:active){[data-am-folded]{mask-image:none!important}}\n\n/* The native meter paints paths with separate semantic colors. Keep its\n   own values, dash lengths, thresholds, labels and accessibility intact. */\n@media screen and (forced-colors:none) {\n html body [data-app-shell-frame] [data-sidebar-navigation-root] .h-toolbar:has(button[data-state] path[stroke*=\"--color-usage-meter-track\"]) {\n  --am-dial-plate:light-dark(#fff9edeb,#3c2b23ef);\n  --am-dial-rim:light-dark(#88411328,#ffd4a534);\n  --am-dial-track:light-dark(#ddc6ae,#775945);\n  --am-dial-value:light-dark(#973e15,#ffbf79);\n  --am-dial-symbol:light-dark(#ac5014,#ffda9d);\n  --am-dial-warning:light-dark(#bd4100,#ff9250);\n  --am-dial-alert:light-dark(#b01e1e,#ff7c60);\n  --am-dial-credit:light-dark(#704528,#f5d7ae);\n  --am-foot-ink:light-dark(#574432,#f2d8c2);\n  --am-foot-matte:light-dark(#fff9ee90,#38292388);\n  --am-foot-line:light-dark(#8e573628,#ffe2bc28);\n  background:\n   linear-gradient(to right,transparent 2%,var(--am-foot-line) 14% 86%,transparent 98%) center top / 100% 1px no-repeat,\n   linear-gradient(180deg,transparent,var(--am-foot-matte) 55%,var(--am-foot-matte))!important;\n  box-shadow:none!important;\n  & button[data-block]:not(:disabled){color:var(--am-foot-ink)!important}\n  & button[data-state]:has(path[stroke*=\"--color-usage-meter-track\"]){\n   --color-usage-meter-surface:var(--am-dial-plate)!important;\n   --color-usage-meter-track:var(--am-dial-track)!important;\n   --color-usage-meter-fill:var(--am-dial-value)!important;\n   --color-usage-meter-symbol:var(--am-dial-symbol)!important;\n   --color-usage-meter-warning:var(--am-dial-warning)!important;\n   --color-usage-meter-alert:var(--am-dial-alert)!important;\n   --color-usage-meter-credit:var(--am-dial-credit)!important;\n   border-radius:50%!important;\n   background-image:radial-gradient(circle closest-side,var(--am-dial-plate) 0 78%,var(--am-dial-rim) 80%,transparent 85%)!important;\n   &:not(:disabled):is(:hover,:focus-visible,[data-state=open]){\n    box-shadow:inset 0 0 0 1px var(--am-dial-rim),0 1px 4px #4c140318!important;\n    background-color:var(--am-dial-plate)!important;\n   }\n  }\n  & button[data-skydive-launcher]:not(:disabled){\n   color:var(--am-foot-ink)!important;\n   & svg>g>path[fill^=\"light-dark\"]{fill:var(--am-foot-ink);fill-opacity:.65}\n   &:is(:hover,:focus-visible,[data-state=open]) svg>g>path[fill^=\"light-dark\"]{fill-opacity:.9}\n  }\n }\n html body [data-app-shell-frame][data-am-alert=full] [data-sidebar-navigation-root] .h-toolbar:has(button[data-state] path[stroke*=\"--color-usage-meter-track\"]){\n  --am-dial-plate:light-dark(#fff3eefd,#410f1dfc);\n  --am-dial-rim:light-dark(#9c142f5e,#ffa28d90);\n  --am-dial-track:light-dark(#e3b4b5,#83414c);\n  --am-dial-value:light-dark(#8e1027,#ffb5a6);\n  --am-dial-symbol:light-dark(#ae1326,#ffe3cd);\n  --am-dial-credit:light-dark(#6e2037,#fff2d2);\n  --am-dial-warning:light-dark(#a54700,#ffc259);\n  --am-dial-alert:light-dark(#bb2300,#ff754f);\n  --am-foot-ink:light-dark(#601523,#ffe7df);\n  --am-foot-matte:light-dark(#ffdfd7ab,#310e19bd);\n  --am-foot-line:light-dark(#9803203b,#ffbda837);\n }\n}\n\n/* Temporary circular reveal. The client continues to own its preference. */\n:root[data-am-scheme=dark]{color-scheme:dark!important}\n:root[data-am-scheme=light]{color-scheme:light!important}\n@keyframes amber-reveal {\n 0%{clip-path:circle(0px at var(--am-iris-x) var(--am-iris-y))}\n 100%{clip-path:circle(var(--am-iris-size) at var(--am-iris-x) var(--am-iris-y))}\n}\n@keyframes amber-dawn {0%,100%{filter:none}32%{filter:sepia(.16) brightness(1.045)}}\n@keyframes amber-dusk {0%,100%{filter:none}33%{filter:sepia(.13) brightness(1.18)}}\n@media screen and (prefers-reduced-motion:no-preference) and (prefers-reduced-transparency:no-preference) and (forced-colors:none){\n :root[data-am-iris] [data-am-iris-host]{contain:layout;view-transition-name:amber-window}\n :root[data-am-iris] [data-am-iris-host]::view-transition-group(*){animation:none!important}\n :root[data-am-iris] [data-am-iris-host]::view-transition-old(*){animation:none!important;mix-blend-mode:normal!important}\n :root[data-am-iris] [data-am-iris-host]::view-transition-new(*){\n  mix-blend-mode:normal!important;animation:amber-reveal calc(560ms * var(--am-speed,1)) cubic-bezier(.33,.08,.16,1) both,amber-dusk calc(560ms * var(--am-speed,1)) ease-out both!important;\n }\n :root[data-am-iris=dawn] [data-am-iris-host]::view-transition-new(*){animation-name:amber-reveal,amber-dawn!important}\n :root[data-am-iris] [data-am-iris-host]::view-transition{pointer-events:none!important}\n :root[data-am-iris] body [data-app-shell-frame] main[data-app-shell-main-surface]{transition:none!important}\n}\n\n\n/* Model light and permission warning share neither paint layers nor timers. */\n#amber-astra-sky,#amber-access-rim,[data-am-emblem]{display:none;pointer-events:none!important;user-select:none}\n@keyframes am-rise-light {from{opacity:0}to{opacity:1}}\n@keyframes am-aurora {from{opacity:.5}to{opacity:.94}}\n@media screen and (forced-colors:none){\n #amber-astra-sky[data-am-astral],#amber-access-rim[data-am-alert]{\n  display:block;position:fixed;inset:0;z-index:8;overflow:hidden;contain:strict;\n  & *{pointer-events:none!important}\n }\n #amber-astra-sky>div{position:absolute;width:clamp(215px,26vw,365px);display:none;mask-image:linear-gradient(148deg,black 12%,#0007 32%,transparent 53%)}\n #amber-astra-sky [id$=nw]{top:0;left:0}\n #amber-astra-sky [id$=se]{bottom:0;right:0;transform:rotate(180deg)}\n #amber-astra-sky svg{display:block;width:100%;height:auto}\n #amber-astra-sky[data-am-astral=ultra]{\n  color:#d78c19;\n  background:linear-gradient(119deg,#ffb62b17,transparent 23% 75%,#ffc55616),linear-gradient(63deg,transparent 68%,#ffbd320a 68% 76%,transparent 76%);\n  box-shadow:inset 0 0 0 1px #e1a43899,inset 0 0 45px #ffb22b24;\n  & [id^=amber-prism]{display:block}\n }\n #amber-astra-sky[data-am-astral=persistent]{\n  color:#ac4c86;\n  background:radial-gradient(ellipse 42% 82% at -8% 52%,#c05d9423,transparent),radial-gradient(ellipse 42% 82% at 108% 48%,#b2579a23,transparent);\n  box-shadow:inset 0 0 0 1px #aa568767,inset 0 0 42px #bc68941f;\n  & [id^=amber-wave]{display:block}\n }\n html body [data-composer-placement] [data-am-astra=ultra]{\n  --am-mark:#9d570a;--am-mark-bg:#fff0be;--am-metal:#d49324;\n  --am-mode-shape:clamp(13px,calc(var(--am-round,25px) - 9px),21px);\n  --am-champagne:#fff9be;--am-gold:#ffbf36;--am-honey:#db9321;\n  --am-rail:linear-gradient(115deg,#bf7928,#ffe799 20%,#cb8414 21%,#ffdf82 48%,#fff5ba 68%,#d99921 69%,#ffd16a)!important;\n  --am-design:linear-gradient(117deg,#ecae2428 0 8%,transparent 8% 16%,#f5b93712 16% 23%,transparent 23% 78%,#eda31f1a 78% 88%,#ffbd402e 88%),linear-gradient(30deg,transparent 63%,#f7c14114 63%);\n }\n html body [data-composer-placement] [data-am-astra=persistent]{\n  --am-mark:#86335f;--am-mark-bg:#fae1ef;--am-metal:#bf6594;\n  --am-mode-shape:min(42px,calc(var(--am-round,25px) + 13px));\n  --am-champagne:#ffe5ef;--am-gold:#e67cae;--am-honey:#b2699d;\n  --am-rail:linear-gradient(94deg,#a14c82,#f0b4ce 23%,#b35d8d 45%,#ffdaed 67%,#ad4f86 94%)!important;\n  --am-design:radial-gradient(ellipse 48% 168% at 15% 145%,#d591bd32,transparent 65%,#c574a51c 66%,transparent 68%),radial-gradient(ellipse 56% 175% at 91% -54%,#dc83ae33,transparent 67%,#bc77ab1c 68%,transparent 70%);\n }\n html body [data-composer-placement] [data-am-astra]{\n  --am-round-local:var(--am-mode-shape);\n  &::before,&::after{border-radius:calc(var(--am-mode-shape) + var(--am-line))!important}\n  & > [data-composer-surface-variant=default]{\n   border-radius:var(--am-mode-shape)!important;\n   background:var(--am-design),var(--am-coat,var(--am-page))!important;\n   box-shadow:inset 0 1px var(--am-white,transparent),inset 0 0 0 1px color-mix(in srgb,var(--am-metal) 44%,transparent),0 9px 27px -14px var(--am-metal)!important;\n  }\n  & > [data-am-emblem]{\n   display:block;position:absolute;top:0;left:50%;transform:translate(-50%,-50%);z-index:2;\n   border:1px solid color-mix(in srgb,var(--am-metal) 66%,transparent);background:var(--am-mark-bg);color:var(--am-mark);\n   font:650 10px/16px \"Segoe UI\",\"Microsoft YaHei UI\",sans-serif;letter-spacing:1.5px;padding-inline:10px;\n   border-radius:5px;box-shadow:0 2px 6px #32181012;white-space:pre;\n  }\n  &[data-am-astra=persistent] > [data-am-emblem]{border-radius:16px;letter-spacing:1px}\n  & button:is([data-selected-reasoning-effort],[data-composer-navigation-target=reasoning]) [data-reasoning-effort]{color:var(--am-mark)!important}\n }\n #amber-access-rim[data-am-alert]{\n  z-index:9;color:#c52229;\n  background:linear-gradient(to right,#e0242e21,transparent 5% 95%,#e0242e21),linear-gradient(180deg,#f327361e,transparent 10% 91%,#d326351c);\n  box-shadow:inset 0 0 0 2px #dc3138,inset 0 0 26px #e02a3324;\n  &::before,&::after{content:\"\";position:absolute;height:5px;left:0;right:0;background:repeating-linear-gradient(-53deg,#bd1d26 0 6px,#ffb6a3 6px 12px);mask-image:linear-gradient(90deg,#000 0 9%,transparent 23% 77%,#000 91%)}\n  &::before{top:0}&::after{bottom:0}\n  & [id^=amber-warning]{position:absolute;width:clamp(38px,4vw,60px);opacity:.16}\n  & #amber-warning-nw{left:19px;bottom:55px}\n  & #amber-warning-se{right:14px;top:96px}\n }\n #amber-access-caption:not([hidden]){\n  position:absolute;display:flex;align-items:center;gap:5px;transform:translate(-50%,-50%);\n  padding:2px 10px;border-radius:6px;background:#b51721;color:white;\n  font:600 12px/18px \"Segoe UI\",\"Microsoft YaHei UI\",sans-serif;letter-spacing:.06em;\n  box-shadow:0 2px 6px #7b000226;\n  & svg{order:-1;width:15px;height:15px}\n }\n html body [data-app-shell-frame][data-am-alert=full]{\n  --am-paper:#e8c1bd;--am-page:#f7d6d1;--color-surface:#e8c1bd!important;\n  --am-base:#dc9595ff;--am-peach:#be092845;--am-sand:#a407224d;\n  --am-letter:#edaaa8;--am-ink:#3a0d13;--am-hot:#81121e;--am-copper:#a31324;\n  --am-tag:#8a101d;--am-pick:#f4cac3;--am-edge:#8f19223f;\n  --am-hover:#fff6eb57;--am-row:#fff5ef8f;\n  & main[data-app-shell-main-surface],& header[data-app-shell-titlebar]{background-color:var(--am-paper)!important}\n }\n html body [data-am-access=full] button[data-composer-navigation-target=permissions]{\n  color:white!important;background:#b51721!important;border-radius:9px!important;\n  box-shadow:0 0 0 1px #930e1c55!important;\n  & span{color:inherit!important}\n  &:hover{background:#92141c!important}\n }\n :is(html.dark,body.dark,[data-theme=dark],[data-color-scheme=dark]){\n  & [data-app-shell-frame][data-am-alert=full]{\n   --am-paper:#31131b;--am-page:#31131b;--color-surface:#31131b!important;\n   --am-base:#420e19fb;--am-peach:#f6274063;--am-sand:#b0103055;--am-letter:#621b2b;\n   --am-ink:#ffd6cc;--am-hot:#ff9992;--am-copper:#ff7d74;--am-pick:#621b2b;--am-tag:#ffa198;--am-edge:#ff737845;\n   --am-hover:#ffddd019;--am-row:#ffe5db1e;\n  }\n  & [data-composer-placement] [data-am-astra=ultra]{--am-mark:#ffcf6d!important;--am-mark-bg:#493318!important}\n  & [data-composer-placement] [data-am-astra=persistent]{--am-mark:#ffc1e4!important;--am-mark-bg:#502a43!important}\n  & #amber-access-rim[data-am-alert]{color:#ff756d}\n }\n}\n/* All entry artwork has a finite lifetime. Only edge rails continue to move. */\n#amber-astra-sky>section,#amber-access-rim>section{display:none;position:absolute;margin:0;padding:0;border:0}\n@keyframes am-infinity-line{\n 0%{stroke-dashoffset:250;stroke-dasharray:0 1000;opacity:0}\n 16%{opacity:.65}\n 46%{stroke-dashoffset:0;stroke-dasharray:1000 0;opacity:.9}\n 64%{stroke-dashoffset:0;stroke-dasharray:1000 0;opacity:.8}\n 100%{stroke-dashoffset:-1000;stroke-dasharray:0 1000;opacity:0}\n}\n@keyframes am-infinity-light{\n 0%{opacity:0}\n 31%{opacity:.39}\n 72%{opacity:.27}\n to{opacity:0}\n}\n@keyframes am-gold-cut{\n from{transform:translateX(-110%);opacity:0}\n 17%{opacity:1}70%{opacity:.88}\n to{transform:translateX(110%);opacity:0}\n}\n@keyframes am-laser{\n from{transform:translateY(-105%);opacity:0}\n 13%{opacity:.8}75%{opacity:.72}\n to{transform:translateY(340%);opacity:0}\n}\n@keyframes am-guard-wake{\n 0%{clip-path:inset(0 49%);opacity:.25}\n 70%{clip-path:inset(0);opacity:1}\n to{clip-path:inset(0);opacity:.7}\n}\n@keyframes am-dock{from{stroke-dashoffset:190;opacity:0}to{stroke-dashoffset:0;opacity:.9}}\n@keyframes am-fringe-x{from{transform:translateX(-100%)}to{transform:translateX(320%)}}\n@keyframes am-fringe-y{from{transform:translateY(-100%)}to{transform:translateY(320%)}}\n@keyframes am-recede{from{clip-path:inset(0)}to{clip-path:inset(0 49.98%)}}\n@keyframes am-halo-depart{0%{stroke-dashoffset:0;opacity:.18}to{stroke-dashoffset:-500;opacity:0}}\n@keyframes am-thread{\n 0%{opacity:0;stroke-dashoffset:0}\n 18%,76%{opacity:var(--am-dot,1)}\n 100%{opacity:0;stroke-dashoffset:-1000}\n}\n@keyframes am-release{from{transform:translateY(0)}to{transform:translateY(-95vh)}}\n@keyframes am-focus-in{0%{opacity:0}47%{opacity:1}100%{opacity:.96}}\n@media screen and (forced-colors:none){\n #amber-access-rim[data-am-alert] .am-lock{\n  display:block;width:clamp(74px,8vw,113px);opacity:.58;\n  & svg{width:100%;display:block}\n  &.nw{left:0;top:0}\n  &.ne{right:0;top:0;transform:scaleX(-1)}\n  &.sw{left:0;bottom:0;transform:scaleY(-1)}\n  &.se{right:0;bottom:0;transform:rotate(180deg)}\n }\n #amber-access-rim[data-am-alert] .am-guard{\n  display:block;overflow:hidden;color:#a30b19;opacity:.7;\n  &.top,&.bottom{left:0;right:0;height:3px}\n  &.left,&.right{top:0;bottom:0;width:4px;background:repeating-linear-gradient(135deg,#8b1119 0 5px,#f98678 5px 10px);mask-image:linear-gradient(black,transparent 23% 77%,black)}\n  &.top{top:0}\n  &.bottom{bottom:0}\n  &.left{left:0}\n  &.right{right:0}\n }\n :is(html.dark,body.dark,[data-theme=dark],[data-color-scheme=dark]) #amber-access-rim[data-am-alert] .am-guard{color:#ff7468}\n /* Keep the native hit area and circular focus affordance at all slider stops. */\n html body [data-model-picker-power-slider] :is([data-reasoning-slider],[class*=\"ThumbInput-\"],[class*=\"SingleTick-\"],[class*=\"Thumb-\"]){\n  border-radius:50%!important;\n }\n html body [data-model-picker-power-slider] [data-reasoning-slider]:is(:focus,:focus-visible){\n  outline:0 solid transparent!important;outline-offset:0!important;box-shadow:none!important\n }\n html body [data-model-picker-power-slider]:is([data-keyboard-focused=true],:has([data-reasoning-slider]:focus-visible)) {\n  & :is([data-reasoning-slider]:focus [class*=\"Thumb-\"],[data-reasoning-slider][class*=\"Thumb-\"]:focus,[class*=\"Root-\"]:has([class*=\"Section-\"]:not([data-single-tick]) [data-reasoning-slider]:focus) [class*=\"ThumbWrapper-\"] [class*=\"Thumb-\"]){\n   outline:1.75px solid var(--color-persistent-solid,#914277)!important;outline-offset:1px!important;\n  }\n  & [data-reasoning-slider]:focus-visible:not([class*=\"Thumb-\"],:has([class*=\"Thumb-\"])):not([class*=\"Section-\"] [data-reasoning-slider]){outline:2px solid var(--color-persistent-solid,#914277)!important;outline-offset:1px!important}\n }\n}\n@media screen and (prefers-reduced-motion:no-preference) and (prefers-reduced-transparency:no-preference) and (forced-colors:none){\n html:not([data-reduced-motion=true]) {\n  & #amber-astra-sky[data-am-astral] [id^=amber-prism]{animation:am-rise-light calc(.55s * var(--am-speed,1)) ease-out}\n  & #amber-astra-sky[data-am-astral] [id^=amber-wave]{animation:am-aurora calc(6.5s * var(--am-speed,1)) ease-in-out infinite alternate}\n  & #amber-astra-sky[data-am-intro=ultra]::after{\n   content:\"\";position:absolute;inset:0;\n   background:linear-gradient(117deg,transparent 19%,#ffa91b0a 19% 24%,transparent 24% 38%,#f6ae351e 38% 47%,#fff5c2b8 47% 47.24%,#f9b73140 47.24% 50%,#fff6c286 50% 50.35%,#e9970f19 50.35% 56%,transparent 56% 65%,#ffc44b25 65% 65.4%,transparent 65.4%);\n   animation:am-gold-cut calc(1.08s * var(--am-speed,1)) cubic-bezier(.25,.57,.35,.96) both;\n  }\n  & #amber-astra-sky[data-am-intro=persistent] #amber-infinity{\n   display:block;inset:0;opacity:0;\n   background:radial-gradient(ellipse 44% 92% at 5% 50%,#d2548e68,transparent),radial-gradient(ellipse 44% 92% at 95% 50%,#cb639363,transparent);\n   animation:am-infinity-light calc(1.55s * var(--am-speed,1)) ease both;\n   & svg{width:100%;height:100%}\n   & path{animation:am-infinity-line calc(1.37s * var(--am-speed,1)) cubic-bezier(.24,.48,.43,.97) calc(var(--trail-shift) * var(--am-speed,1)) both}\n   & path:nth-child(even){stroke:#eb8fbc;animation-direction:reverse}\n   & path[data-spark]{stroke-dasharray:8 992;stroke:#ab2c73;--am-dot:.7;animation:am-thread calc(1.41s * var(--am-speed,1)) cubic-bezier(.23,.42,.46,.92) both}\n   & path[data-spark=\"1\"],& path[data-spark=\"3\"]{stroke-dasharray:3 997;stroke:#fff2cd;--am-dot:1}\n   & path[data-spark=\"2\"],& path[data-spark=\"3\"]{animation-direction:reverse}\n  }\n  & #amber-astra-sky[data-am-astral=persistent] .am-silk{\n   display:block;overflow:hidden;opacity:.87;\n   &.top,&.bottom{left:0;right:0;height:5px}\n   &.left,&.right{top:0;bottom:0;width:5px}\n   &.top{top:0}\n   &.bottom{bottom:0;transform:rotate(180deg)}\n   &.left{left:0;transform:rotate(180deg)}\n   &.right{right:0}\n  }\n  & :is(#amber-access-rim .am-guard,#amber-astra-sky .am-silk)::before{\n   content:\"\";position:absolute;display:block;width:32%;height:100%;\n   background:radial-gradient(ellipse 49% 49% at center,#fff3d9,currentColor 38%,transparent 100%);\n   animation:am-fringe-x calc(9s * var(--am-speed,1)) ease-in-out infinite;\n  }\n  & :is(#amber-access-rim .am-guard,#amber-astra-sky .am-silk):is(.left,.right)::before{width:100%;height:32%;animation-name:am-fringe-y;animation-duration:calc(7s * var(--am-speed,1));animation-delay:calc(-2.7s * var(--am-speed,1))}\n  & #amber-access-rim .am-guard::before{animation-duration:calc(5.4s * var(--am-speed,1));animation-timing-function:linear}\n  & #amber-access-rim :is(.bottom,.right)::before{animation-direction:reverse}\n  & #amber-access-rim[data-am-intro=full]{\n   & #amber-scan{\n    display:block;inset:0 0 auto;height:31%;\n    background:linear-gradient(transparent,#ed102a28 60%,#f20c2742 94%,#ffb199a6 97%,#db001cc9 99%,transparent),repeating-linear-gradient(90deg,#bf102425 0 1px,transparent 1px 33px);\n    mask-image:linear-gradient(transparent,#000 85%);\n    animation:am-laser calc(1.32s * var(--am-speed,1)) cubic-bezier(.39,.19,.19,.98) both;\n    &::after{content:\"\";position:absolute;inset:auto 0 2px;height:9px;background:repeating-linear-gradient(90deg,#bd102d77 0 1px,transparent 1px 8px);mask-image:linear-gradient(90deg,#000,transparent 21% 79%,#000)}\n   }\n   & .am-lock{animation:am-focus-in calc(1.15s * var(--am-speed,1)) ease both}\n   & .am-lock path{stroke-dasharray:190;animation:am-dock calc(.65s * var(--am-speed,1)) ease-out both}\n   & .am-lock:is(.se,.sw) path{animation-delay:calc(.27s * var(--am-speed,1))}\n   & .am-guard:is(.top,.bottom),&::before,&::after{animation:am-guard-wake calc(.67s * var(--am-speed,1)) ease-out both}\n  }\n  & :is(#amber-echo-model,#amber-echo-alert)::before{\n   content:\"\";position:absolute;inset:0;box-shadow:inset 0 0 22px currentColor;opacity:.37;\n   animation:am-recede calc(.63s * var(--am-speed,1)) cubic-bezier(.6,.06,.73,.46) both\n  }\n  & #amber-echo-model{color:#b05388}\n  & #amber-echo-model>svg{position:absolute;inset:0;width:100%;height:100%}\n  & #amber-echo-model>svg path{stroke-dasharray:500 500;animation:am-halo-depart calc(.52s * var(--am-speed,1)) ease-out both}\n  & #amber-echo-model>svg path[data-spark]{display:none}\n  & #amber-echo-model[data-leaving=ultra]{color:#e6a233}\n  & #amber-echo-alert{color:#cd1827}\n  & #amber-echo-alert::after{\n   content:\"\";position:absolute;inset:auto 0 0;height:12vh;\n   background:linear-gradient(transparent,#e3283923 94%,#d7283a6e 98%,transparent);\n   animation:am-release calc(.58s * var(--am-speed,1)) ease-out both\n  }\n  & body [data-app-shell-frame] main[data-app-shell-main-surface]{transition:background-color calc(.28s * var(--am-speed,1)) ease-out}\n  & body [data-composer-placement] div:has(> [data-composer-surface-variant=default]){\n   &::before,&::after{transition:opacity calc(130ms * var(--am-speed,1)) ease-out,border-radius calc(.245s * var(--am-speed,1)) ease-out!important}\n   & > [data-composer-surface-variant=default]{transition:border-radius calc(.245s * var(--am-speed,1)) ease-out,box-shadow calc(.23s * var(--am-speed,1)) ease-out,outline-color calc(.16s * var(--am-speed,1)) ease-out!important}\n   & > [data-am-emblem]{animation:am-rise-light calc(.38s * var(--am-speed,1)) ease-out}\n  }\n }\n}\n\n/* Keep long application menus scrollable without compressing their rows. */\nhtml body [role=menu].bg-codex-application-menu {\n box-sizing:border-box;\n max-width:min(calc(100vw - 16px),var(--radix-menu-content-available-width,100vw));\n max-height:min(calc(100dvh - 54px),var(--radix-menu-content-available-height,100dvh));\n overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;\n & > :is([role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=separator]){flex-shrink:0!important}\n & > [role=menuitem]{display:flex;align-items:center;box-sizing:border-box}\n & > [role=menuitem] > span:first-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n & > [role=menuitem] > span.ms-2.shrink-0:last-child:not(:first-child){flex:none;margin-inline-start:12px;line-height:17px!important}\n}\n\n/* The warning survives after the one-off scan. It owns only the edge\n   indicators, the permission control and the chrome, never the Astra layer. */\n@media screen and (forced-colors:none){\n #amber-access-rim[data-am-alert]{\n  --alarm-edge:#bf071d;--alarm-hot:#ff3a33;--alarm-light:#ffe4bd;\n  --alarm-rail:repeating-linear-gradient(-55deg,#81071b 0 7px,#ffb294 7px 13px);\n  color:#ad091b;\n  background:\n   linear-gradient(to right,#cc0b2278,transparent 3.7% 96.3%,#cc0b2278),\n   linear-gradient(to bottom,#d50a222b,transparent 13% 88%,#d50a2224),\n   radial-gradient(ellipse 21% 24% at 0 100%,#fa162637,transparent),\n   radial-gradient(ellipse 21% 22% at 100% 0,#fa16262e,transparent);\n  box-shadow:inset 0 0 0 3px var(--alarm-edge),inset 0 0 0 4px #ff977995,inset 0 0 24px #eb132859;\n  &::before,&::after{\n   height:5px;background:var(--alarm-rail);\n   mask-image:linear-gradient(90deg,#000 0 22%,transparent 35% 65%,#000 78%);\n  }\n  & .am-guard{\n   opacity:1;color:var(--alarm-hot);\n   &.top,&.bottom{left:23%;right:23%;height:4px}\n   &.left,&.right{width:5px;background:var(--alarm-rail);mask-image:linear-gradient(#000 0 11%,#0003 30% 70%,#000 89% 100%)}\n  }\n  & .am-lock{opacity:.96;width:clamp(64px,6vw,80px);filter:drop-shadow(0 1px 1px #ffb29b70)}\n  & [id^=amber-warning]{\n   display:grid;place-items:center;position:absolute;top:calc(50% - 40px);bottom:auto;\n   width:14px;height:74px;opacity:1;color:#fff3da;\n   background:linear-gradient(180deg,#8d071f 0,#d91c22 40%,#c20a22 58%,#8d071f);\n   clip-path:polygon(0 0,100% 20%,100% 80%,0 100%);\n   & svg{width:12px;height:12px}\n   &::after,&::before{content:\"\";position:absolute;left:3px;width:8px;height:2px;border-radius:1px;background:var(--alarm-light);opacity:.88}\n   &::before{top:18px;box-shadow:0 4px #ffcb9a91}\n   &::after{bottom:18px;box-shadow:0 -4px #ffcb9a91}\n  }\n  & #amber-warning-nw,& #amber-warning-se{top:50%;bottom:auto;translate:0 -50%}\n  & #amber-warning-nw{left:0}\n  & #amber-warning-se{right:0;transform:scaleX(-1)}\n  & #amber-access-caption:not([hidden]){\n   gap:6px;white-space:nowrap;background:linear-gradient(145deg,#d81728,#a2041e 75%);\n   box-shadow:0 0 0 1px #71021290,inset 0 1px #ff9c87b3,0 2px 8px #88001547;\n   padding:3px 10px;border-radius:7px;font-weight:700;letter-spacing:.08em;\n   & svg{height:16px;width:16px}\n   &[data-wide]::before,&[data-wide]::after{\n    content:\"\";position:absolute;top:6px;height:12px;width:43px;\n    background:repeating-linear-gradient(60deg,var(--alarm-edge) 0 4px,transparent 4px 7px);\n    mask-image:linear-gradient(90deg,transparent,#000 80%);clip-path:polygon(0 0,86% 0,100% 100%,14% 100%);\n   }\n   &[data-wide]::before{right:calc(100% + 7px)}\n   &[data-wide]::after{left:calc(100% + 7px);transform:scaleX(-1)}\n  }\n }\n html body [data-am-access=full] button[data-composer-navigation-target=permissions]{\n  background:linear-gradient(125deg,#d21024,#96061d)!important;\n  box-shadow:inset 0 1px #ff9c9480,0 0 0 1px #79031599,0 2px 9px #c7152455!important;\n  &:hover{background:#850b18!important}\n }\n :is(html.dark,body.dark,[data-theme=dark],[data-color-scheme=dark]) #amber-access-rim[data-am-alert]{\n  --alarm-edge:#ff3747;--alarm-hot:#ffb086;--alarm-light:#ffecce;\n  --alarm-rail:repeating-linear-gradient(-55deg,#85001d 0 7px,#ff644c 7px 13px);\n  color:#ff8071;\n  box-shadow:inset 0 0 0 3px var(--alarm-edge),inset 0 0 0 4px #ffb58785,inset 0 0 32px #ff0f307d;\n  & .am-lock{filter:drop-shadow(0 0 2px #ff372ba1)}\n  & #amber-access-caption:not([hidden]){box-shadow:0 0 0 1px #ff7b6d,inset 0 1px #ffb5898c,0 0 12px #ff171f9c}\n }\n @media (max-width:740px){\n  #amber-access-rim[data-am-alert] [id^=amber-warning]{width:13px;height:58px}\n  #amber-access-rim[data-am-alert] [id^=amber-warning] svg{width:11px;height:11px}\n  #amber-access-rim[data-am-alert] [id^=amber-warning]::before,#amber-access-rim[data-am-alert] [id^=amber-warning]::after{display:none}\n }\n}\n@keyframes am-beacon{0%{opacity:0}23%{opacity:.72}58%{opacity:.48}100%{opacity:0}}\n@keyframes am-engrave{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}\n@keyframes am-rail-heat{from{opacity:.75}to{opacity:1}}\n@media screen and (prefers-reduced-motion:no-preference) and (forced-colors:none) and (prefers-reduced-transparency:no-preference){\n html:not([data-reduced-motion=true]) #amber-access-rim[data-am-alert]{\n  &[data-am-intro=full] #amber-beacon{\n   display:block;inset:32% clamp(14px,1.8vw,34px) auto auto;transform:translateY(-50%);\n   width:clamp(24px,3vw,54px);color:var(--alarm-edge);\n   @media(max-width:740px){display:none}\n   animation:am-beacon calc(1.12s * var(--am-speed,1)) ease-out both;\n   & svg{width:100%;height:auto;display:block}\n   & path{stroke-width:1.25;stroke-dasharray:100;animation:am-engrave calc(.42s * var(--am-speed,1)) ease-out both}\n   & path+path{stroke-width:2;animation-delay:calc(.17s * var(--am-speed,1))}\n  }\n  & #amber-access-caption[data-wide]::before,& #amber-access-caption[data-wide]::after{\n   animation:am-rail-heat calc(2.15s * var(--am-speed,1)) ease-in-out infinite alternate\n  }\n  & .am-guard::before{animation-duration:calc(4.2s * var(--am-speed,1))}\n }\n}\n",{timeline:0,marker:0,focus:0,fold:0});
+installCenter(document.getElementById('amber-codex-glass-v1'),{},"/* Isolated from the application's menu and form rules. */\n:host{\n all:initial;position:fixed;inset:0;z-index:10010;display:block;pointer-events:none;\n --paper:#faf5eefa;--fog:#fffdf9c6;--text:#382d27;--dim:#756154;--accent:#99401e;--accent2:#ce6c3d;--tint:#f4dfcf;--edge:#793b191e;--control:#fffaf4;--line:#96593130;--shine:#fffefa;--muted:#7941280d;\n --shade:0 18px 46px -14px #58311b40,0 3px 10px #59391f0e;--warn:#9c2227;\n --honey:#945406;--berry:#893468;\n color:var(--text);color-scheme:light;font:13px/1.45 \"Segoe UI Variable Text\",\"Microsoft YaHei UI\",\"Segoe UI\",sans-serif;\n text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;letter-spacing:0;\n}\n:host([data-dark]){\n --paper:#2d2521f7;--fog:#3d342fe0;--text:#ffede0;--dim:#d2bbae;--accent:#ffb085;--accent2:#e38759;--tint:#553729;--edge:#ffcc9f24;--control:#4d3f36;--line:#ebc7ab42;--shine:#ffe1b920;--muted:#edbf980e;\n --shade:0 18px 56px -12px #0b0502bb,0 4px 15px #0e090733;--warn:#ff9b94;--honey:#ffd17a;--berry:#ffb6de;color-scheme:dark\n}\n:host([data-danger]){--accent:#992534;--accent2:#c94842;--tint:#f6d6cf;--paper:#f6dcd7fa;--edge:#8814272b}\n:host([data-danger][data-dark]){--accent:#ffae9e;--accent2:#e4726d;--tint:#552931;--paper:#3a1821fb;--edge:#ff988f32}\n*,*::after,*::before{box-sizing:border-box;-webkit-app-region:no-drag}\n[hidden]{display:none!important}\nbutton,input{font:inherit;color:inherit;letter-spacing:inherit;margin:0;outline-offset:2px}\nbutton{padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:none;border:0;cursor:pointer;user-select:none;white-space:nowrap;text-align:start}\nbutton:not(:disabled):hover{background-color:var(--muted)}\nbutton:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}\nbutton:disabled{opacity:.5;cursor:default}\nbutton:enabled:active{filter:brightness(.94)}\nsvg{width:16px;height:16px;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}\n.launch,#center{pointer-events:auto;position:fixed;isolation:isolate}\n.launch{\n height:28px;min-width:82px;padding:0 10px 0 8px;border-radius:12px;color:var(--accent);font-weight:600;font-size:12.5px;\n background:linear-gradient(135deg,var(--fog),var(--tint));box-shadow:inset 0 1px var(--shine),0 0 0 1px var(--edge),0 2px 5px -2px #9b563327;\n}\n.launch:is(:hover,[aria-expanded=true]){\n box-shadow:inset 0 1px var(--shine),0 0 0 1px color-mix(in srgb,var(--accent) 44%,transparent),0 4px 13px -5px color-mix(in srgb,var(--accent) 55%,transparent);\n background:linear-gradient(120deg,var(--control),var(--tint))\n}\n.launch svg{width:15px;height:15px}\n.gem{\n position:relative;display:block;flex:none;width:30px;height:30px;border-radius:50%;\n background:radial-gradient(circle at 34% 23%,#fffacf 0 5%,transparent 12%),\n  radial-gradient(ellipse at 62% 78%,#ffbb433b 4%,#ef5f1300 49%),\n  conic-gradient(from 202deg at 55% 53%,#91310f,#f48c34 22%,#ffdc7c 38%,#de7026 60%,#a33910 81%,#b44116);\n box-shadow:inset 0 0 0 1px #a53c1e30,inset 0 -1px 3px #92331577,0 2px 4px #8c37162e\n}\n.gem::after{content:\"\";position:absolute;inset:2px;border-radius:50%;background:linear-gradient(140deg,#ffefae91,transparent 51%,#ffb549db);clip-path:polygon(8% 34%,40% 0,92% 31%,57% 86%,5% 58%)}\n.launch .gem{height:15px;width:15px}\n:host([data-small]) .launch{min-width:30px;width:30px;padding:0}\n:host([data-small]) .launch :is(.name,svg){display:none}\n#center{\n right:clamp(10px,1.45vw,22px);top:var(--panel-top,43px);margin:0;width:min(395px,calc(100% - 22px));\n max-height:calc(100dvh - var(--panel-top,43px) - 12px);padding:17px;display:flex;flex-direction:column;\n box-shadow:var(--shade),inset 0 1px 1px var(--shine),0 0 0 1px var(--edge);\n background:radial-gradient(ellipse 85% 29% at 1% 0,var(--tint),transparent),linear-gradient(151deg,var(--muted),transparent 30%),var(--paper);\n border-radius:23px;overflow:hidden;backdrop-filter:blur(28px) saturate(1.15);user-select:none;\n}\nheader,.presets,.field,nav,footer,.notes,.answer,.prompt{display:flex;align-items:center;flex:none}\nheader{gap:10px;padding:0 1px 14px}\nh2,h3,p{margin:0}\nh2{font-size:17px;line-height:1.3;letter-spacing:.4px;font-weight:650}\nh3{font-size:16px;font-weight:600}\n.version{font:600 11px/18px \"Segoe UI\";letter-spacing:.4px;color:var(--accent);padding:0 7px;background:var(--fog);box-shadow:inset 0 0 0 1px var(--edge);border-radius:7px}\n.close{margin-left:auto;width:28px;height:28px;border-radius:50%;color:var(--dim)}\n.close svg{width:18px;height:18px}\nnav{padding:3px;border-radius:13px;background:var(--muted);box-shadow:inset 0 0 0 1px var(--edge);gap:2px;margin-bottom:13px}\n.tab{height:30px;flex:1 1 0;border-radius:10px;color:var(--dim);font-weight:500;font-size:12.5px;gap:5px}\n.tab svg{width:15px;height:15px}\n.tab[aria-selected=true],.tab[aria-selected=true]:hover{background:var(--control);color:var(--accent);font-weight:650;box-shadow:0 1px 4px #41180713,inset 0 1px var(--shine),0 0 0 1px var(--edge)}\n.body,.ask{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0;flex:1 1 auto;padding:2px;margin:-2px}\n[role=tabpanel]{min-height:310px}\n.presets{gap:8px;padding-bottom:12px}\n.preset{height:40px;flex:1 1 0;gap:7px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--edge);background:var(--fog);color:var(--dim)}\n.preset:hover{color:var(--accent)}\n.preset[aria-pressed=true]{background:linear-gradient(110deg,var(--control),var(--tint));color:var(--accent);font-weight:600;box-shadow:inset 0 0 0 1.25px color-mix(in srgb,var(--accent2) 65%,transparent)}\n.preset svg{width:14px;height:14px;stroke-width:2.3;opacity:0}\n.preset[aria-pressed=true] svg{opacity:1}\n.sample{width:19px;height:19px;box-shadow:inset 0 1px #ffffff96,inset 0 0 0 1px #6d301423,0 1px 4px #54240812;border-radius:50%;background:linear-gradient(130deg,#fff8e6,#f7f3ed 46%,#e1ad80 48%,#ce987b)}\n[data-index=\"0\"] .sample{background:linear-gradient(142deg,#fff,#f7f5f2 52%,#e9d9cd 54%,#f0eee4)}\n[data-index=\"2\"] .sample{background:linear-gradient(141deg,#ffefbd,#f4c689 50%,#c16a33 53%,#a6482b)}\n.card{border-radius:16px;box-shadow:inset 0 0 0 1px var(--edge),inset 0 1.5px var(--shine);background:var(--fog);padding:0 14px}\n.field{min-height:43px;gap:12px}\n.field+.field,.option+.option{border-top:1px solid var(--edge)}\n.field>label{min-width:84px;font-weight:500}\n.field-value{width:58px;flex:none;justify-content:flex-end;gap:3px;height:26px;border-radius:8px;padding-inline:4px;font:600 12px/1.4 \"Segoe UI\";font-variant-numeric:tabular-nums;color:var(--accent)}\n.field-value:disabled{opacity:1}\n.field-value:enabled{background:var(--tint)}\n.field-value:enabled::before{content:'↶';font:13px \"Segoe UI Symbol\"}\n.field-value:enabled:hover{box-shadow:inset 0 0 0 1px var(--accent2)}\ninput[type=range]{appearance:none;cursor:pointer;height:26px;flex:1;min-width:40px;background:none;border-radius:8px}\ninput[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:8px;background:linear-gradient(to right,var(--accent2),var(--accent2) var(--fill),var(--line) var(--fill))}\ninput[type=range]::-webkit-slider-thumb{\n appearance:none;margin-top:-5px;width:15px;height:15px;border-radius:50%;background:linear-gradient(150deg,#fff,#fff1e4);\n box-shadow:0 0 0 1px var(--accent2),0 1.5px 5px #6d2b1633,inset 0 1px 1px #fff\n}\ninput[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 1.5px var(--accent2),0 0 0 5px color-mix(in srgb,var(--accent2) 15%,transparent)}\n.option{width:100%;gap:12px;min-height:52px;justify-content:flex-start;white-space:normal;position:relative}\n.option::before{content:\"\";position:absolute;inset:3px -9px;pointer-events:none;border-radius:11px}\n.option:enabled:hover{background:none}\n.option:enabled:hover::before{background-color:var(--muted)}\n.option:focus-visible{border-radius:10px}\n.copy{flex:1;display:flex;flex-direction:column;gap:2px}\nstrong{font-weight:600}\nsmall,.hint,.notes,.error{color:var(--dim);font-size:11.5px}\n.switch{height:21px;width:35px;border-radius:24px;background:var(--line);flex:none;padding:3px;box-shadow:inset 0 0 0 1px var(--edge)}\n.switch::before{content:\"\";display:block;width:15px;height:15px;background:#fffdfa;border-radius:50%;box-shadow:0 1px 3px #521f153d}\n[aria-checked=true] .switch{background:linear-gradient(140deg,var(--switch,#d27543),color-mix(in srgb,var(--switch,#b34e25) 85%,#4c1718))}\n[aria-checked=true] .switch::before{transform:translateX(14px)}\n.modes .option{min-height:84px}\n[data-key=ultra]{--mode:var(--honey);--switch:#c57a11;--pattern:linear-gradient(116deg,transparent 17%,#e493171d 17% 34%,transparent 34% 64%,#df881b33 64% 77%,transparent 77%)}\n[data-key=persistent]{--mode:var(--berry);--switch:#b54f89;--pattern:radial-gradient(ellipse at 5% 110%,#da6dac36,transparent 55%,#cf689e33 58%,transparent 60%)}\n[data-key=warning]{--mode:var(--warn);--switch:#b8252b;--pattern:repeating-linear-gradient(-60deg,#d1454915 0 4px,transparent 4px 8px)}\n.tile{width:49px;height:49px;display:grid;place-items:center;border-radius:14px;background:var(--pattern),color-mix(in srgb,var(--mode) 8%,var(--control));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mode) 16%,transparent),inset 0 1.5px var(--shine);color:var(--mode)}\n.tile svg{width:25px;height:25px;stroke-width:1.55}\n.modes strong{color:var(--mode);font-size:14px}\n.hint{margin:12px 6px 0;line-height:1.7}\n.notes{gap:8px;min-height:38px;justify-content:space-between;padding:0 3px}\n.notes>span{display:flex;align-items:center;gap:7px}\n.notes>span::before{content:\"\";width:6px;height:6px;border-radius:8px;background:var(--accent2);opacity:.55;flex:none}\n.notes [data-changed]::before{opacity:1}\n.repair{padding:3px 6px;color:var(--accent);border-radius:6px}\nfooter,.answer{gap:9px}\nfooter button,.answer button{height:36px;border-radius:11px;padding:0 17px;font-weight:600}\n.restore{padding:0 6px 0 3px;margin-right:auto;color:var(--dim);font-weight:500}\n.restore:enabled:hover{color:var(--warn)}\n.restore svg{width:15px;height:15px}\n.undo,.cancel{background:var(--fog);box-shadow:inset 0 0 0 1px var(--edge)}\n.save,.confirm{color:#fff9f4;background:linear-gradient(153deg,#c35f33,#9b3e20);box-shadow:inset 0 1px 1px #ffdab479,0 3px 7px -3px #75331857}\n.save:enabled:hover,.confirm:enabled:hover{filter:brightness(1.09)}\n.prompt{gap:8px;color:var(--warn);margin:10px 0}\n.prompt svg{width:20px;height:20px}\n.ask p{line-height:1.75;margin-bottom:12px;color:var(--dim);text-wrap:pretty}\n.answer{justify-content:flex-end;margin-top:18px}\n.confirm{background:linear-gradient(146deg,#ba3d40,#95202b)}\n.error:not(:empty){margin-top:10px;color:var(--warn)}\n@keyframes open-panel{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}\n@keyframes content-in{from{opacity:.45}to{opacity:1}}\n@media (prefers-reduced-motion:no-preference){\n :host(:not([data-still])) #center{animation:open-panel .18s cubic-bezier(.23,.63,.34,1)}\n :host(:not([data-still])) [role=tabpanel],:host(:not([data-still])) .ask{animation:content-in .17s ease-out}\n :host(:not([data-still])) :is(button,.option::before,.switch,.switch::before){transition:color .14s,background-color .16s,box-shadow .18s,opacity .13s,transform .16s ease-out}\n :host(:not([data-still])) .switch::before{transition:transform .17s cubic-bezier(.23,.63,.34,1)}\n}\n@media (max-width:394px){\n #center{padding:13px;right:10px}.field{gap:6px}.presets{gap:5px}.preset{gap:5px}.tab svg{display:none}.option{gap:9px}.tile{width:32px;height:35px;border-radius:10px}.tile svg{width:21px}\n footer button{padding:0 10px}.restore{padding-left:0;gap:3px}.tab{font-size:12px}\n}\n@media (max-height:530px){\n #center{padding-top:11px;padding-bottom:11px}header{padding-bottom:8px}nav{margin-bottom:9px}.notes{min-height:30px}.body{padding-right:6px}\n}\n@media (max-height:300px){#center{overflow:auto}.body,.ask{flex-shrink:0}header{padding-bottom:5px}}\n@media (prefers-reduced-transparency:reduce){#center{backdrop-filter:none;background:var(--control)}}\n@media (forced-colors:active){\n #center,.launch,.card,button,.switch{border:1px solid ButtonText;background:Canvas;color:CanvasText}\n [aria-checked=true] .switch,[aria-selected=true],[aria-pressed=true]{border:2px solid Highlight}\n .switch::before{background:ButtonText}input[type=range]{appearance:auto}\n}\n.demo{flex:none;gap:4px;color:var(--accent);border-radius:8px;padding:4px 7px;font-size:12px;font-weight:600}\n.demo svg{width:13px;height:13px;fill:currentColor}\n.stage{\n pointer-events:auto;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;margin:0;\n --night:#382924;--sub:#775e50;--board:#fbf7f0;--coat:#fffcf7dd;--stroke:#69361024;--glass:#fff9f4cb;--hi:#9d4126;--soft:#f3dfcd;--focus:#ad4525;--accent-bg:#dfa06b23;\n --am-coat:var(--coat);--am-white:#fffefa;--am-paper:var(--board);--am-page:var(--board);\n background:radial-gradient(ellipse 47% 68% at 0 0,var(--accent-bg),transparent),radial-gradient(ellipse 48% 75% at 96% 104%,var(--accent-bg),transparent),var(--board);\n font:inherit;color:var(--night);color-scheme:light;overflow:auto;overscroll-behavior:contain;isolation:isolate;\n}\n.stage::backdrop{background:#221814}\n.stage[data-theme=dark]{\n --night:#ffeadd;--sub:#d4bdb0;--board:#25211f;--coat:#362f2bec;--glass:#342b27e8;--stroke:#f2c39834;--hi:#ffb990;--soft:#4b3226;--focus:#ffac7c;--accent-bg:#eb885820;--am-white:#fff5ea21;color-scheme:dark\n}\n.stage[data-red]{--board:#e8c1bd;--accent-bg:#cb173c47;--soft:#f6cdc3;--focus:#a01421}\n.stage[data-theme=dark][data-red]{--board:#31131b;--accent-bg:#d309365c;--soft:#542832;--focus:#ffb09a}\n.stage[data-mode=ultra]{--hi:#935408;--soft:#ffe6ad}\n.stage[data-mode=persistent]{--hi:#863660;--soft:#f2d6e6}\n.stage[data-theme=dark][data-mode=ultra]{--hi:#fed076;--soft:#51371a}\n.stage[data-theme=dark][data-mode=persistent]{--hi:#ffc0df;--soft:#522842}\n.stage[data-red][data-mode=normal]{--hi:var(--focus)}\n.stage-head{position:relative;z-index:11;display:flex;align-items:center;gap:10px;margin:0 auto;padding:20px clamp(22px,4vw,64px) 2px;width:100%;font-size:14px}\n.stage-head .gem{width:22px;height:22px}\n.stage:not([data-offline]) .stage-head{padding-right:165px;-webkit-app-region:drag}\n.stage #amber-access-rim :is(.am-lock,[id^=\"amber-warning-\"]) svg{width:100%;height:auto;display:block}\n.stage-head button,.stage-controls button{border-radius:12px;min-height:36px;padding:0 13px}\n.stage-head button{font-weight:550;color:var(--sub)}\n.stage .night{margin-left:auto;width:35px;min-height:35px;padding:0;border-radius:50%;border:1px solid var(--stroke);background-color:var(--glass)}\n.night svg{width:18px;height:18px}\n.scene{\n display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(13px,3vh,32px);\n min-height:calc(100% - 60px);padding:20px 20px clamp(30px,6vh,80px);text-align:center\n}\n.announce{display:grid;justify-items:center;gap:8px;margin-bottom:clamp(5px,2vh,26px)}\n.announce h1{font:630 clamp(28px,4vw,44px)/1.25 \"Segoe UI Variable Display\",\"Microsoft YaHei UI\",sans-serif;letter-spacing:-.025em;color:var(--hi);margin:0}\n.announce p{font-size:14px;color:var(--sub)}\n.symbol{display:grid;place-items:center;margin:0 auto 7px;border-radius:28%;height:65px;width:65px;color:var(--hi);background:linear-gradient(145deg,var(--coat),var(--soft));box-shadow:0 0 0 1px var(--stroke),inset 0 1px var(--am-white),0 6px 25px -15px var(--hi)}\n.symbol svg{width:41px;height:41px;stroke-width:1.4}\n.sample-place{width:min(650px,80vw);margin:4px 0 14px}\n.sample-shell{position:relative;text-align:left;--am-line:1px}\n.surface{padding:20px 23px 15px;background:var(--coat);border-radius:var(--am-round,25px);box-shadow:0 0 0 1px var(--stroke),0 10px 28px -20px #46190688;display:grid;gap:20px}\n.guide{font-size:15px;color:var(--sub)}\n.baseline{display:flex;align-items:center;height:26px;gap:5px}\n.tier{margin-left:auto;font-size:14px;color:var(--hi);font-weight:600}\n.sim-alert{background:#b51721;color:#fffbf6;padding:4px 9px;display:flex;align-items:center;border-radius:9px;gap:5px;font-size:12px;font-weight:600}\n.stage-controls{\n position:relative;z-index:11;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px;flex-wrap:wrap;\n background:var(--glass);border-radius:18px;box-shadow:inset 0 1px var(--am-white),0 0 0 1px var(--stroke),0 10px 30px -15px #47231231;backdrop-filter:blur(24px)\n}\n.stage-controls button{font-size:13px;font-weight:600;color:var(--sub)}\n.segments{display:flex;gap:2px}\n.stage-controls button[aria-pressed=true]{background:var(--soft);color:var(--hi);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hi) 20%,transparent)}\n.stage-controls .red[aria-pressed=true]{background:#ae1c28;color:#fff}\n.stage-controls .red[aria-pressed=false]{color:#a3232b}\n.stage[data-theme=dark] .red[aria-pressed=false]{color:#ff9a96}\n.stage button:focus-visible{outline-color:var(--hi)}\n.stage-notice{color:var(--sub);font-size:12px;position:relative;z-index:11}\n@media screen and (prefers-reduced-motion:no-preference) and (forced-colors:none){\n :host(:not([data-still])) .stage{transition:background-color calc(.26s * var(--am-speed,1)) ease-out}\n :host(:not([data-still])) .surface{transition:border-radius calc(.245s * var(--am-speed,1)) ease,box-shadow .23s ease}\n}\n@media (max-width:560px){\n .stage-controls{max-width:315px}.stage-controls button{padding:0 10px}.stage-head{padding:13px 16px 0;font-size:13px;gap:6px}\n .stage .back{padding:0 5px}.stage .surface{padding:16px}.tier{font-size:12px}.sim-alert{font-size:11px;padding:3px 6px}.sim-alert svg{display:none}.sample-place{width:min(95%,420px)}\n}\n@media (max-width:650px){\n .stage:not([data-offline]) .stage-head{padding:44px 18px 0}\n .stage:not([data-offline]) .scene{min-height:calc(100% - 80px)}\n}\n@media (max-height:552px){\n .scene{gap:11px;padding:12px 16px 18px}.symbol{width:40px;height:40px}.symbol svg{width:30px;height:30px}\n .announce{margin-bottom:6px;gap:5px}.announce h1{font-size:24px}.sample-place{margin:3px 0 10px}.surface{gap:8px}\n}\n@media (max-height:370px){.announce .symbol,.announce p,.sample-place{display:none}}\n\n/* A single switch with a sliding amber disk. Both symbols keep their\n   position so the click target is stable, even on high-DPI displays. */\n.day-night{\n position:relative;flex:0 0 58px;width:58px;height:29px;margin-left:auto;gap:0;\n border-radius:24px;display:grid;grid-template-columns:1fr 1fr;place-items:center;\n background:linear-gradient(120deg,#edc3959e,#e6a37449),var(--control);\n box-shadow:inset 0 0 0 1px var(--line),inset 0 2px 4px #7d361111,0 1px var(--shine);\n}\n.day-night::before{\n content:\"\";position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;\n background:linear-gradient(145deg,#fffdf8,#ffeed1);box-shadow:0 1px 4px #6d351d3b,inset 0 1px 1px white;\n}\n.day-night svg{position:relative;width:16px;height:16px;color:#744e3b}\n.day-night svg:first-child{color:#ac490b;stroke-width:1.85}\n.day-night[aria-checked=true]{background:radial-gradient(circle at 30% 20%,#ffce9b8a 0 1px,transparent 1.5px),radial-gradient(circle at 51% 68%,#f1cda066 0 .85px,transparent 1.4px),linear-gradient(122deg,#583b35,#2f1927);box-shadow:inset 0 0 0 1px #f1cda03d,0 1px #ffdfcd16}\n.day-night[aria-checked=true]::before{transform:translateX(29px);background:linear-gradient(135deg,#fff5de,#ffcc8b);box-shadow:0 0 12px #fb9b4552,0 1px 4px #24120366}\n.day-night[aria-checked=true] svg:first-child{color:#e6bea8}\n.day-night[aria-checked=true] svg:last-child{stroke:#613040;fill:#613040}\n.day-night:enabled:hover{outline:1px solid color-mix(in srgb,var(--accent) 48%,transparent);outline-offset:1px}\n.day-night:focus-visible{outline:2px solid var(--accent);outline-offset:2px}\n.day-night+.close{margin-left:0;flex:none}\n.follow{border-radius:7px;padding:3px 6px;flex:none;font-size:11.5px;color:var(--accent)}\n@media(prefers-reduced-motion:no-preference) and (forced-colors:none){\n :host(:not([data-still])) .day-night::before{transition:transform calc(.29s * var(--am-speed,1)) cubic-bezier(.24,.66,.31,1),box-shadow .25s}\n :host(:not([data-still])) .day-night svg{transition:color .2s,stroke .2s,fill .22s}\n}\n@media(max-width:390px){\n header{gap:7px}header h2{font-size:15px;white-space:nowrap}header .gem{width:24px;height:24px}\n header .version{font-size:10px;padding:0 5px}\n}\n@media(max-width:328px){header .version{display:none}header{gap:4px}header h2{font-size:14px}}\n@media(max-width:276px){header .gem{display:none}}\n@media(forced-colors:active){.day-night::before{background:Highlight!important}.day-night[aria-checked=true] svg:last-child,.day-night[aria-checked=false] svg:first-child{color:HighlightText;stroke:HighlightText}}\n\n\n.stage #amber-access-rim #amber-warning-nw svg,.stage #amber-access-rim #amber-warning-se svg{width:85%;height:auto}\n@media(max-width:740px){.stage #amber-access-rim #amber-access-caption{display:none}}\n\nheader h2,.version,.day-night,.close{flex-shrink:0;white-space:nowrap}\n@media(max-width:299px){header .gem{display:none}}\n",true)
+})()
+</script></body></html>
